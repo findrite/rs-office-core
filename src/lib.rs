@@ -35,6 +35,9 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Compound Binary File (OLE2/CFB) container reader, used by legacy formats.
+/// Accessibility snapshots, checks and native patching for OOXML packages.
+#[cfg(feature = "a11y")]
+pub mod a11y;
 pub mod cfb;
 /// Shared OOXML primitives: OPC, XML utilities, relationships, theme, units.
 pub mod core;

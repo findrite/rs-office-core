@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Office Engine Demo</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{
+  "imports": {
+    "@betteroffice/fonts": "/npm/@betteroffice/fonts/dist/index.js",
+    "@betteroffice/fonts/remote": "/npm/@betteroffice/fonts/dist/remote.js",
+    "@betteroffice/fonts-latin": "/npm/@betteroffice/fonts-latin/dist/index.js",
+    "@betteroffice/fonts-intl": "/npm/@betteroffice/fonts-intl/dist/index.js",
+    "@betteroffice/fonts-cjk": "/npm/@betteroffice/fonts-cjk/dist/index.js",
+    "@betteroffice/pptx": "/npm/@betteroffice/pptx/dist/index.js",
+    "@betteroffice/xlsx": "/npm/@betteroffice/xlsx/dist/index.js",
+    "@betteroffice/docx/yrs": "/npm/@betteroffice/docx/dist/yrs/index.mjs",
+    "@betteroffice/docx/editor": "/npm/@betteroffice/docx/dist/editor/index.mjs",
+    "@betteroffice/docx/layout": "/npm/@betteroffice/docx/dist/layout/index.mjs",
+    "@betteroffice/docx/layout/render": "/npm/@betteroffice/docx/dist/layout/render/index.mjs",
+    "@betteroffice/docx/utils": "/npm/@betteroffice/docx/dist/utils/index.mjs"
+  },
+  "scopes": {
+    "/npm/@betteroffice/docx/": { "#session-worker": "/npm/@betteroffice/docx/dist/sessionWorker.browser.mjs", "#session-scope": "/npm/@betteroffice/docx/dist/sessionScope.browser.mjs" },
+    "/npm/@betteroffice/pptx/": { "#session-worker": "/npm/@betteroffice/pptx/dist/sessionWorker.browser.js", "#session-scope": "/npm/@betteroffice/pptx/dist/sessionScope.browser.js" },
+    "/npm/@betteroffice/xlsx/": { "#session-worker": "/npm/@betteroffice/xlsx/dist/sessionWorker.browser.js", "#session-scope": "/npm/@betteroffice/xlsx/dist/sessionScope.browser.js" }
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --border: #2a2d3a;
+    --accent: #6366f1;
+    --accent-hover: #818cf8;
+    --text: #e2e8f0;
+    --text-dim: #94a3b8;
+    --success: #22c55e;
+    --error: #ef4444;
+    --warn: #f59e0b;
+    --radius: 8px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  :focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 1px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 20px; font-weight: 600; }
+  header h1 span { color: var(--accent); }
+  header .version { color: var(--text-dim); font-size: 13px; background: var(--bg); padding: 2px 8px; border-radius: 4px; }
+  header .spacer { flex: 1; }
+
+  .container { max-width: 1680px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; min-height: calc(100vh - 60px); }
+  @media (max-width: 1000px) { .container { grid-template-columns: minmax(0, 1fr); } }
+  .sidebar { display: flex; flex-direction: column; gap: 16px; }
+
+  .upload-area { border: 2px dashed var(--border); border-radius: var(--radius); padding: 32px 16px; text-align: center; cursor: pointer; transition: all 0.2s; background: var(--surface); color: inherit; font: inherit; width: 100%; }
+  .upload-area:hover, .upload-area.dragover { border-color: var(--accent); background: rgba(99, 102, 241, 0.05); }
+  .upload-area svg { width: 48px; height: 48px; color: var(--text-dim); margin-bottom: 12px; }
+  .upload-area p { color: var(--text-dim); font-size: 14px; }
+  .upload-area .hint { font-size: 12px; margin-top: 4px; }
+
+  .doc-info { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .doc-info[hidden] { display: none; }
+  .doc-info h3 { font-size: 14px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .info-item { background: var(--bg); padding: 8px 12px; border-radius: 6px; min-width: 0; }
+  .info-item.wide { grid-column: 1 / -1; }
+  .info-item .label { display: block; font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.3px; }
+  .info-item .value { font-size: 15px; font-weight: 600; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; }
+  .info-item .value.small { font-size: 11px; word-break: break-all; font-weight: 500; }
+  .side-list { list-style: none; font-size: 12.5px; color: var(--text-dim); display: flex; flex-direction: column; gap: 6px; }
+  .side-list b { color: var(--text); font-weight: 500; }
+
+  .main-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); overflow-x: auto; background: rgba(0,0,0,0.2); }
+  .tab { padding: 12px 18px; font-size: 13px; color: var(--text-dim); cursor: pointer; border: none; border-bottom: 2px solid transparent; white-space: nowrap; transition: all 0.15s; background: none; font-family: inherit; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-content { flex: 1; overflow: auto; padding: 20px; display: none; }
+  .tab-content.active { display: block; }
+
+  .output { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 16px; font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 640px; overflow: auto; color: var(--text); }
+  .json-key { color: #93c5fd; } .json-string { color: #86efac; } .json-number { color: #fbbf24; } .json-bool { color: #c084fc; } .json-null { color: #94a3b8; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--text); transition: all 0.15s; font-family: inherit; text-decoration: none; }
+  .btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(99, 102, 241, 0.1); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: white; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn.small { padding: 4px 10px; font-size: 12px; }
+  .btn-row { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+  .badge-pass { background: rgba(34,197,94,0.15); color: var(--success); }
+  .badge-fail { background: rgba(239,68,68,0.15); color: var(--error); }
+  .badge-warn { background: rgba(245,158,11,0.15); color: var(--warn); }
+  .badge-dim { background: rgba(148,163,184,0.15); color: var(--text-dim); }
+  .badge-info { background: rgba(99,102,241,0.18); color: var(--accent-hover); }
+
+  .loading { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 14px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } * { transition: none !important; } }
+
+  .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 300px; color: var(--text-dim); text-align: center; gap: 4px; }
+  .empty-state svg { width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.4; }
+
+  .toast { position: fixed; bottom: 24px; right: 24px; background: var(--surface); border: 1px solid var(--border); padding: 12px 20px; border-radius: 8px; font-size: 14px; box-shadow: 0 4px 24px rgba(0,0,0,0.4); z-index: 1000; opacity: 0; transform: translateY(12px); transition: all 0.3s; max-width: 520px; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { border-color: var(--error); }
+
+  /* Status bar and list/detail grid, as in the PDF demo's engine tabs. */
+  .prep-statusbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 14px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:14px; }
+  .prep-statusbar .prep-title { font-weight:600; }
+  .prep-statusbar .prep-url { color:var(--text-dim); font-size:12px; font-family:ui-monospace,monospace; }
+  .prep-statusbar .spacer { flex:1; }
+  .org-hint { font-size: 12px; color: var(--text-dim); }
+  .org-hint code, .ct-note code { font-family: ui-monospace, monospace; color: var(--accent-hover); font-size: 11.5px; }
+  .prep-list { border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--surface); }
+  .prep-api-list { max-height:560px; overflow-y:auto; }
+  .prep-api { display:flex; gap:8px; align-items:baseline; padding:9px 12px; cursor:pointer; border:none; border-bottom:1px solid var(--border); font-size:13px; width:100%; text-align:left; background:none; color:inherit; font-family:inherit; }
+  .prep-api:hover { background:rgba(99,102,241,0.08); }
+  .prep-api.active { background:rgba(99,102,241,0.16); border-left:3px solid var(--accent); padding-left:9px; }
+  .prep-api .num { color:var(--text-dim); font-size:11px; min-width:20px; }
+  .prep-detail { border:1px solid var(--border); border-radius:var(--radius); padding:18px; background:var(--surface); min-height:120px; min-width:0; }
+  .prep-detail-empty { color:var(--text-dim); text-align:center; padding:40px 20px; font-size:13px; }
+  .prep-detail h3 { margin:0 0 4px 0; font-size:15px; }
+  .prep-metaline { color:var(--text-dim); font-size:12px; font-family:ui-monospace,monospace; margin-bottom:14px; word-break:break-all; }
+  .prep-section { margin:16px 0; }
+  .prep-section h4 { margin:0 0 6px 0; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-dim); }
+  .prep-section p { margin:0; line-height:1.5; font-size:13px; }
+  table.prep-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.prep-table th, table.prep-table td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--border); vertical-align:top; word-break:break-word; }
+  table.prep-table th { color:var(--text-dim); font-weight:600; font-size:11px; text-transform:uppercase; }
+  table.prep-table td code { font-family:ui-monospace,monospace; color:var(--accent-hover); }
+  .prep-json { width:100%; box-sizing:border-box; min-height:150px; font-family:ui-monospace,monospace; font-size:12.5px; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:var(--radius); padding:12px; resize:vertical; }
+  .prep-filebar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:10px; padding:10px 12px; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius); font-size:13px; }
+
+  /* Findings list and split, as in the PDF demo's contrast tab. */
+  .ct-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .ct-toolbar select, .ct-toolbar input[type=number], .ct-toolbar input[type=search], .ct-toolbar input[type=text] { padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); font:inherit; font-size:13px; }
+  .ct-muted { color:var(--text-dim); font-size:12px; }
+  .ct-grid { display:grid; grid-template-columns:400px minmax(0,1fr); gap:16px; align-items:start; }
+  @media (max-width:1100px){ .ct-grid{ grid-template-columns:minmax(0,1fr); } }
+  .ct-filters { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border); font-size:12px; }
+  .ct-filters select { padding:3px 6px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text); font-size:12px; max-width:170px; }
+  .ct-filters .spacer { flex:1; }
+  .ct-list { max-height:420px; overflow:auto; }
+  .ct-row { display:grid; grid-template-columns:86px 1fr auto; gap:8px; align-items:center; padding:7px 10px; border:none; border-bottom:1px solid var(--border); cursor:pointer; font-size:12px; width:100%; text-align:left; background:none; color:inherit; font-family:inherit; }
+  .ct-row:hover { background:rgba(59,130,246,0.08); }
+  .ct-row.sel { background:rgba(59,130,246,0.18); }
+  .ct-text { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .ct-text small { display:block; color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; }
+  .ct-page { color:var(--text-dim); white-space:nowrap; max-width:120px; overflow:hidden; text-overflow:ellipsis; }
+  .ct-pill { display:inline-block; padding:2px 6px; border-radius:4px; font-size:10.5px; font-weight:600; text-transform:uppercase; text-align:center; }
+  .ct-pill.pass { background:rgba(34,197,94,0.15); color:var(--success); }
+  .ct-pill.fail { background:rgba(239,68,68,0.15); color:var(--error); }
+  .ct-pill.needs_review { background:rgba(245,158,11,0.15); color:var(--warn); }
+  .ct-pill.unsupported, .ct-pill.not_evaluated { background:rgba(168,85,247,0.15); color:#c084fc; }
+  .ct-pill.fixed { background:rgba(34,197,94,0.25); color:var(--success); }
+  .ct-kv-grid { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:13px; }
+  .ct-kv-grid > span:nth-child(odd) { color:var(--text-dim); }
+  .ct-kv-grid > span { min-width:0; word-break:break-word; }
+  .ct-h { margin:14px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-dim); }
+  .ct-notice { margin-top:10px; padding:8px 10px; border:1px dashed var(--warn); border-radius:6px; color:var(--warn); font-size:12px; line-height:1.45; }
+  .ct-note { font-size:12px; color:var(--text-dim); line-height:1.45; }
+  .ct-error { border:1px solid var(--error); border-radius:6px; padding:6px 8px; font-size:12px; color:var(--error); margin-top:8px; }
+  .ct-ok { border:1px solid var(--success); border-radius:6px; padding:6px 8px; font-size:12px; color:var(--success); margin-top:8px; }
+  .ct-fix { border:1px solid var(--border); border-radius:6px; padding:10px; font-size:13px; display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+  .ct-fix label { font-size:12px; color:var(--text-dim); display:flex; flex-direction:column; gap:4px; }
+  .ct-fix input[type=text], .ct-fix textarea, .ct-fix select, .field input, .field textarea, .field select { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; width:100%; }
+  .ct-fix textarea, .field textarea { min-height:70px; resize:vertical; }
+  .field { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; font-size:12px; color:var(--text-dim); }
+  .field.inline { flex-direction:row; align-items:center; gap:8px; color:var(--text); font-size:13px; }
+  .field.inline input { width:auto; }
+  .field .why { color:var(--warn); font-size:11.5px; }
+  .ct-docind { font-size:12px; padding:2px 8px; border-radius:10px; border:1px solid var(--border); color:var(--text-dim); white-space:nowrap; }
+  .ct-docind.derived { border-color:var(--success); color:var(--success); }
+
+  /* Chips, toggles and the structure tree, as in View Tagged Content. */
+  .vt-chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .vt-chip { font-size:12px; padding:3px 9px; border-radius:12px; background:var(--bg); border:1px solid var(--border); color:var(--text); white-space:nowrap; }
+  .vt-chip b { color:var(--accent-hover); font-weight:600; }
+  .vt-chip.warn { border-color:var(--warn); color:var(--warn); }
+  .vt-toggle { display:inline-flex; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+  .vt-toggle button { border:none; background:transparent; color:var(--text-dim); padding:5px 12px; font-size:12px; cursor:pointer; font-family:inherit; }
+  .vt-toggle button.active, .vt-toggle button[aria-pressed=true] { background:rgba(99,102,241,0.16); color:var(--text); }
+  .vt-tree { font-size:12.5px; max-height:420px; overflow:auto; padding:8px 10px; }
+  .vt-tree ul { list-style:none; padding-left:14px; }
+  .vt-tree > ul { padding-left:0; }
+  .vt-node { display:flex; align-items:center; gap:4px; padding:2px 4px; border-radius:4px; white-space:nowrap; cursor:pointer; min-width:0; }
+  .vt-node:hover { background:rgba(99,102,241,0.10); }
+  .vt-node.selected { background:rgba(99,102,241,0.24); }
+  .vt-twist { width:14px; flex:none; color:var(--text-dim); background:none; border:none; cursor:pointer; font-size:11px; padding:0; }
+  .vt-type { font-weight:600; color:var(--accent-hover); flex:none; }
+  .vt-text { color:var(--text); overflow:hidden; text-overflow:ellipsis; }
+  .vt-flag { font-size:10.5px; padding:0 5px; border-radius:8px; background:rgba(245,158,11,0.15); color:var(--warn); flex:none; }
+  .vt-flag.ok { background:rgba(34,197,94,0.15); color:var(--success); }
+  .vt-flag.dim { background:rgba(148,163,184,0.15); color:var(--text-dim); }
+  .vt-empty { color:var(--text-dim); font-size:13px; padding:20px 0; }
+
+  /* Viewer: rendered page, slide or sheet with its overlay and text layer. */
+  .viewer { border:1px solid var(--border); border-radius:var(--radius); background:var(--surface); padding:10px; min-width:0; }
+  .viewer .ct-toolbar { margin-bottom:8px; }
+  .viewer-stage { position:relative; overflow:auto; max-height:76vh; min-height:320px; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:12px; }
+  .viewer-stage:focus-visible { outline:2px solid var(--accent); }
+  .viewer-page { position:relative; margin:0 auto; background:#fff; box-shadow:0 4px 12px rgba(0,0,0,0.4); line-height:0; }
+  .viewer-page canvas { display:block; }
+  .viewer-layer { position:absolute; inset:0; overflow:clip; line-height:1.2; }
+  .frag { position:absolute; color:transparent; font-size:11px; overflow:hidden; white-space:pre-wrap; border:1px solid transparent; border-radius:2px; background:none; padding:0; font-family:inherit; text-align:left; cursor:default; user-select:text; }
+  .frag::selection, .frag *::selection { background:rgba(99,102,241,0.35); color:transparent; }
+  .mode-tag .frag, .mode-edit .frag { cursor:pointer; user-select:none; }
+  .mode-tag .frag:hover, .mode-edit .frag:hover { border-color:rgba(99,102,241,0.7); background:rgba(99,102,241,0.08); }
+  .frag.selected { border:2px solid var(--accent); background:rgba(99,102,241,0.16); z-index:3; }
+  .frag.hit { border:2px solid var(--warn); background:rgba(245,158,11,0.22); z-index:2; }
+  .frag.issue-fail { border-color:rgba(239,68,68,0.9); }
+  .frag.issue-needs_review { border-color:rgba(245,158,11,0.9); }
+  .frag.unmapped { border:1px dashed rgba(148,163,184,0.7); }
+  .frag:focus-visible { outline:2px solid #facc15; outline-offset:1px; z-index:4; }
+  .marquee { position:absolute; border:1.5px dashed var(--accent-hover); background:rgba(99,102,241,0.12); pointer-events:none; z-index:5; }
+  .viewer-status { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px; font-size:12px; color:var(--text-dim); }
+  .reader-text { margin-top:10px; }
+  .reader-text .output { max-height:260px; font-family:inherit; font-size:13px; }
+  .reader-text mark { background:rgba(245,158,11,0.4); color:inherit; }
+
+  .split-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:1100px){ .split-2{ grid-template-columns:minmax(0,1fr); } }
+  .at-badge { font-size:10.5px; padding:1px 6px; border-radius:10px; border:1px solid var(--border); color:var(--text-dim); white-space:nowrap; }
+  .at-badge.native { border-color:var(--success); color:var(--success); }
+  .at-badge.style, .at-badge.layout { border-color:var(--accent-hover); color:var(--accent-hover); }
+  .at-badge.heuristic { border-color:var(--warn); color:var(--warn); }
+  .at-row { display:grid; grid-template-columns:22px 110px 1fr auto; gap:8px; align-items:center; padding:7px 10px; border-bottom:1px solid var(--border); font-size:12px; cursor:pointer; }
+  .at-row:hover { background:rgba(99,102,241,0.08); }
+  .at-row.sel { background:rgba(99,102,241,0.18); }
+  .at-row input { accent-color:var(--accent); }
+  .ledger { font-size:12px; }
+  .ledger li { list-style:none; padding:5px 0; border-bottom:1px solid var(--border); display:flex; gap:8px; align-items:center; }
+  .ledger .undone { text-decoration:line-through; color:var(--text-dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Office <span>Engine</span> Demo</h1>
+  <span class="version">office_oxide · BetterOffice</span>
+  <span class="spacer"></span>
+  <span class="ct-docind" id="docIndicator" role="status">No document</span>
+</header>
+
+<div class="container">
+  <aside class="sidebar" aria-label="Document">
+    <button class="upload-area" id="uploadArea" type="button" aria-describedby="uploadHint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M12 16V4m0 0L8 8m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
+      </svg>
+      <p>Drop a Word, PowerPoint or Excel file here or click to upload</p>
+      <p class="hint" id="uploadHint">.docx, .pptx or .xlsx · processed in this browser, never uploaded</p>
+    </button>
+    <input type="file" id="fileInput" accept=".docx,.pptx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <div class="doc-info" id="samples" hidden>
+      <h3>Sample documents</h3>
+      <div class="btn-row" id="sampleButtons" style="margin:0"></div>
+    </div>
+    <div id="loadStatus" class="loading" role="status" aria-live="polite" hidden><span class="spinner"></span><span id="loadStatusText"></span><button class="btn small" id="loadCancel" type="button">Cancel</button></div>
+    <div id="loadError" class="ct-error" role="alert" hidden></div>
+
+    <div class="doc-info" id="docInfo" hidden>
+      <h3>Document Info</h3>
+      <div class="info-grid">
+        <div class="info-item wide"><span class="label">Filename</span><div class="value" id="infoFilename">—</div></div>
+        <div class="info-item"><span class="label">Format</span><div class="value" id="infoFormat">—</div></div>
+        <div class="info-item"><span class="label">Size</span><div class="value" id="infoSize">—</div></div>
+        <div class="info-item"><span class="label" id="infoUnitLabel">Pages</span><div class="value" id="infoUnits">—</div></div>
+        <div class="info-item"><span class="label">Revision</span><div class="value" id="infoRevision">—</div></div>
+        <div class="info-item"><span class="label">Parts</span><div class="value" id="infoParts">—</div></div>
+        <div class="info-item"><span class="label">Native nodes</span><div class="value" id="infoNodes">—</div></div>
+        <div class="info-item wide"><span class="label">Package hash</span><div class="value small" id="infoHash">—</div></div>
+        <div class="info-item wide"><span class="label">Document ID</span><div class="value small" id="infoId">—</div></div>
+      </div>
+    </div>
+    <div class="doc-info" id="rendererInfo" hidden>
+      <h3>Renderer</h3>
+      <ul class="side-list" id="rendererList"></ul>
+    </div>
+    <div class="doc-info" id="coverageInfo" hidden>
+      <h3>Not read by the engine</h3>
+      <ul class="side-list" id="coverageList"></ul>
+    </div>
+  </aside>
+
+  <main class="main-panel">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Workspace">
+      <button class="tab active" role="tab" id="tabbtn-preview" data-tab="preview" aria-selected="true" aria-controls="tab-preview">Preview / Reader</button>
+      <button class="tab" role="tab" id="tabbtn-structure" data-tab="structure" aria-selected="false" aria-controls="tab-structure" tabindex="-1">Structure / Tagging</button>
+      <button class="tab" role="tab" id="tabbtn-autotag" data-tab="autotag" aria-selected="false" aria-controls="tab-autotag" tabindex="-1">Auto tag</button>
+      <button class="tab" role="tab" id="tabbtn-checker" data-tab="checker" aria-selected="false" aria-controls="tab-checker" tabindex="-1">Accessibility Checker</button>
+      <button class="tab" role="tab" id="tabbtn-edit" data-tab="edit" aria-selected="false" aria-controls="tab-edit" tabindex="-1">Edit Text</button>
+      <button class="tab" role="tab" id="tabbtn-json" data-tab="json" aria-selected="false" aria-controls="tab-json" tabindex="-1">JSON / Inspector</button>
+      <button class="tab" role="tab" id="tabbtn-export" data-tab="export" aria-selected="false" aria-controls="tab-export" tabindex="-1">Export</button>
+    </div>
+
+    <section class="tab-content active" id="tab-preview" role="tabpanel" aria-labelledby="tabbtn-preview">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <p>Upload an Office document to render it here with BetterOffice.</p>
+        <p class="ct-muted">Read only: navigate, zoom, search, select and copy. Nothing in this tab changes the file.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Preview / Reader</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">BetterOffice layout → canvas · read only · revision and bytes never change here</span>
+        </div>
+        <div class="viewer-slot"></div>
+        <div class="reader-text">
+          <h4 class="ct-h" id="readerHeading">Readable content of this view</h4>
+          <div class="output" id="readerText" tabindex="0" aria-labelledby="readerHeading"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-structure" role="tabpanel" aria-labelledby="tabbtn-structure">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <p>Upload a document to inspect its native structure and accessibility properties.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Structure / Tagging</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="vt-chips" id="stChips" aria-live="polite"></span>
+          <span class="org-hint">Native <code>office_oxide::a11y</code> snapshot · draw a box or click to resolve native targets</span>
+        </div>
+        <div class="ct-grid">
+          <div>
+            <div class="prep-list">
+              <div class="ct-filters">
+                <label class="sr-only" for="stFilter">Filter nodes</label>
+                <input id="stFilter" type="search" placeholder="Filter by text or kind…" style="flex:1;min-width:120px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);font:inherit;font-size:12px">
+                <span id="stCount" class="ct-muted"></span>
+              </div>
+              <div class="vt-tree" id="stTree" role="tree" aria-label="Native structure" tabindex="0"></div>
+            </div>
+            <div class="prep-detail" id="stDetail" style="margin-top:12px"></div>
+            <div class="prep-detail" id="stDocument" style="margin-top:12px"></div>
+          </div>
+          <div class="viewer-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-autotag" role="tabpanel" aria-labelledby="tabbtn-autotag">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h5M8 16h8"/><circle cx="17" cy="13" r="2"/></svg>
+        <p>Upload a document to get semantic suggestions from its native evidence.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Auto tag</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="vt-chips" id="atChips" aria-live="polite"></span>
+          <span class="org-hint">Native evidence first, then styles, layout and rules of thumb · no model, no service · Analyze → Review → Apply (revision-safe)</span>
+        </div>
+        <div class="ct-toolbar">
+          <button class="btn btn-primary" id="atAnalyze" type="button">Analyze</button>
+          <button class="btn" id="atAcceptAll" type="button" disabled>Accept all writable</button>
+          <button class="btn" id="atClear" type="button" disabled>Clear review</button>
+          <button class="btn btn-primary" id="atApply" type="button" disabled>Apply accepted</button>
+          <span id="atSummary" class="ct-muted">No analysis yet.</span>
+        </div>
+        <div class="ct-grid">
+          <div>
+            <div class="prep-list">
+              <div class="ct-filters">
+                <label><input id="atHideNative" type="checkbox" checked> hide what is already native</label>
+                <span class="spacer"></span><span id="atCount" class="ct-muted"></span>
+              </div>
+              <div class="ct-list" id="atList"></div>
+            </div>
+            <div class="prep-detail" id="atDetail" style="margin-top:12px"></div>
+          </div>
+          <div class="viewer-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-checker" role="tabpanel" aria-labelledby="tabbtn-checker">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
+        <p>Upload a document to check it against its format's accessibility rules.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Accessibility Checker</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="ct-docind" id="ckProfile">—</span>
+          <span class="ct-muted">Fixes produce a new revision; the uploaded file is never modified.</span>
+        </div>
+        <div class="ct-toolbar">
+          <button class="btn btn-primary" id="ckRun" type="button">Run check</button>
+          <button class="btn" id="ckUndo" type="button" disabled>Undo</button>
+          <button class="btn" id="ckRedo" type="button" disabled>Redo</button>
+          <button class="btn" id="ckRules" type="button">Rule coverage</button>
+          <button class="btn" id="ckDownload" type="button" disabled>Download JSON report</button>
+          <span id="ckBusy" class="loading" hidden><span class="spinner"></span><span>Checking…</span></span>
+        </div>
+        <div id="ckSummary" class="ct-muted" style="margin-bottom:10px" aria-live="polite">No check yet.</div>
+        <div class="ct-grid">
+          <div>
+            <div class="prep-list">
+              <div class="ct-filters">
+                <label class="sr-only" for="ckFilterOutcome">Outcome</label>
+                <select id="ckFilterOutcome"><option value="open">Open issues</option><option value="all">All outcomes</option><option value="fail">fail</option><option value="needs_review">needs review</option><option value="pass">pass</option><option value="not_evaluated">not evaluated</option></select>
+                <label class="sr-only" for="ckFilterRule">Rule</label>
+                <select id="ckFilterRule"><option value="all">All rules</option></select>
+                <label><input id="ckFixable" type="checkbox"> fixable here</label>
+                <span class="spacer"></span><span id="ckCount" class="ct-muted"></span>
+              </div>
+              <div class="ct-list" id="ckList"></div>
+            </div>
+            <div class="prep-detail" id="ckDetail" style="margin-top:12px"></div>
+          </div>
+          <div class="viewer-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-edit" role="tabpanel" aria-labelledby="tabbtn-edit">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg>
+        <p>Upload a document to edit supported native text.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Edit Text</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Constrained native edits: Word paragraph runs · PowerPoint shape text · Excel literal cells · committed through the revision coordinator</span>
+        </div>
+        <div class="ct-toolbar">
+          <button class="btn" id="edUndo" type="button" disabled>Undo</button>
+          <button class="btn" id="edRedo" type="button" disabled>Redo</button>
+          <span class="ct-muted">Click text in the document, or pick a node in Structure, then edit it here.</span>
+        </div>
+        <div class="ct-grid">
+          <div>
+            <div class="prep-detail" id="edDetail"></div>
+            <div class="prep-detail" id="edLedger" style="margin-top:12px"></div>
+          </div>
+          <div class="viewer-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-json" role="tabpanel" aria-labelledby="tabbtn-json">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 4c-2 0-3 1-3 3v3c0 1-1 2-2 2 1 0 2 1 2 2v3c0 2 1 3 3 3M16 4c2 0 3 1 3 3v3c0 1 1 2 2 2-1 0-2 1-2 2v3c0 2-1 3-3 3"/></svg>
+        <p>Upload a document to inspect its JSON contracts.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">JSON / Inspector</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Versioned contracts · <code>schemaVersion 1</code> · snapshot, layout, source map, findings, proposals, change sets, results</span>
+        </div>
+        <div style="display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start">
+          <div class="prep-list"><div class="prep-api-list" id="jsList" role="tablist" aria-label="Contracts" aria-orientation="vertical"></div></div>
+          <div class="prep-detail" id="jsDetail"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-export" role="tabpanel" aria-labelledby="tabbtn-export">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 4v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        <p>Upload a document to export the updated native file.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Export</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Same format in, same format out · untouched parts are written back as they were read</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="exDownload" type="button">Download updated file</button>
+          <button class="btn" id="exOriginal" type="button">Download original</button>
+          <button class="btn" id="exDiagnostics" type="button">Download diagnostic JSON</button>
+          <button class="btn" id="exVerify" type="button">Reopen the export and verify</button>
+        </div>
+        <div class="split-2">
+          <div class="prep-detail" id="exLedger"></div>
+          <div class="prep-detail" id="exVerifyOut"><div class="prep-detail-empty">Reopen the exported bytes in a fresh engine session to confirm the native properties are in the file itself.</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

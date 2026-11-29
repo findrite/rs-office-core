@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "engineVersion": "office-a11y/1.0",
+  "documentId": "doc-bfdcad9f47c9b614",
+  "committed": true,
+  "baseRevision": 0,
+  "revision": 1,
+  "basePackageHash": "e59f893331d1e6d3a8dc60dd7f14cbd5bfe976be35e5ee0017b8211224c9301b",
+  "packageHash": "3c9daf0b684b9d425ee74e5cab24d38dad1c62a6f7ccdcb123822b861481884a",
+  "operations": [
+    {
+      "operationId": "operation-1",
+      "kind": "set_alt_text",
+      "targetId": "ppt/slides/slide1.xml#sp:2",
+      "status": "applied",
+      "parts": [
+        "ppt/slides/slide1.xml"
+      ],
+      "before": {
+        "altText": null,
+        "decorative": false,
+        "description": null,
+        "title": null
+      },
+      "observed": {
+        "decorative": false,
+        "description": "A cobalt rule down the left edge of the slide.",
+        "title": null
+      },
+      "verified": true
+    }
+  ],
+  "invalidation": {
+    "layout": false,
+    "snapshot": true,
+    "findings": true,
+    "proposals": true,
+    "parts": [
+      "ppt/slides/slide1.xml"
+    ],
+    "nodes": [
+      "ppt/slides/slide1.xml#sp:2"
+    ]
+  },
+  "changedParts": [
+    "ppt/slides/slide1.xml"
+  ],
+  "unchangedParts": 17
+}

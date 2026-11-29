@@ -305,3 +305,159 @@ impl WasmEditableDocument {
         Ok(buf.into_inner())
     }
 }
+
+/// The accessibility workflow for one DOCX, PPTX or XLSX document: native
+/// structure, checks, proposals, typed change sets, undo and redo, and the
+/// patched file. Every method takes and returns JSON text in the contracts of
+/// `office_oxide::a11y::model`; a failure throws an `Error` whose message is
+/// `{"code","message","detail"}`.
+#[cfg(feature = "a11y")]
+#[wasm_bindgen]
+pub struct WasmA11ySession {
+    inner: crate::a11y::Session,
+}
+
+#[cfg(feature = "a11y")]
+fn a11y_err(e: crate::a11y::A11yError) -> JsError {
+    JsError::new(&e.to_json())
+}
+
+#[cfg(feature = "a11y")]
+fn a11y_json<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+#[cfg(feature = "a11y")]
+fn a11y_arg<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Result<T, JsError> {
+    serde_json::from_str(text).map_err(|e| {
+        a11y_err(crate::a11y::A11yError::new(
+            crate::a11y::Code::InvalidArgument,
+            format!("{what} is not valid: {e}"),
+        ))
+    })
+}
+
+#[cfg(feature = "a11y")]
+#[wasm_bindgen]
+impl WasmA11ySession {
+    /// Open a document from the bytes of a file. The format is read from the
+    /// package, not from a file name.
+    #[wasm_bindgen(constructor)]
+    pub fn new(data: &[u8], document_id: Option<String>) -> Result<WasmA11ySession, JsError> {
+        crate::a11y::Session::open(data, document_id.as_deref())
+            .map(|inner| WasmA11ySession { inner })
+            .map_err(a11y_err)
+    }
+
+    /// `docx`, `pptx` or `xlsx`.
+    #[wasm_bindgen(js_name = formatName)]
+    pub fn format_name(&self) -> String {
+        self.inner.format().extension().to_string()
+    }
+
+    /// Session state and revision history.
+    #[wasm_bindgen(js_name = stateJson)]
+    pub fn state_json(&self) -> String {
+        a11y_json(&self.inner.state())
+    }
+
+    /// The snapshot of the current revision.
+    #[wasm_bindgen(js_name = snapshotJson)]
+    pub fn snapshot_json(&self) -> String {
+        a11y_json(self.inner.snapshot())
+    }
+
+    /// Run the format's checker profile on the current revision.
+    #[wasm_bindgen(js_name = checkJson)]
+    pub fn check_json(&self) -> String {
+        a11y_json(&self.inner.check())
+    }
+
+    /// Check the current revision and mark which findings of an earlier
+    /// report are now fixed.
+    #[wasm_bindgen(js_name = verifyJson)]
+    pub fn verify_json(&self, earlier_report: &str) -> Result<String, JsError> {
+        Ok(a11y_json(
+            &self
+                .inner
+                .verify_against(&a11y_arg("the report", earlier_report)?),
+        ))
+    }
+
+    /// Auto tag proposals for the current revision.
+    #[wasm_bindgen(js_name = proposalsJson)]
+    pub fn proposals_json(&self) -> String {
+        a11y_json(&self.inner.proposals())
+    }
+
+    /// Map renderer fragments to nodes of the current revision.
+    #[wasm_bindgen(js_name = mapLayoutJson)]
+    pub fn map_layout_json(&self, evidence: &str) -> Result<String, JsError> {
+        Ok(a11y_json(
+            &self
+                .inner
+                .map_layout(&a11y_arg("the layout evidence", evidence)?),
+        ))
+    }
+
+    /// One cell as a node, or `undefined` when the sheet has no element for it.
+    #[wasm_bindgen(js_name = cellJson)]
+    pub fn cell_json(&self, sheet: u32, reference: &str) -> Option<String> {
+        self.inner.cell(sheet, reference).map(|n| a11y_json(&n))
+    }
+
+    /// Wrap a JSON list of operations in a change set for the current revision.
+    #[wasm_bindgen(js_name = changeSetJson)]
+    pub fn change_set_json(&self, operations: &str) -> Result<String, JsError> {
+        Ok(a11y_json(
+            &self
+                .inner
+                .change_set(a11y_arg("the operations", operations)?),
+        ))
+    }
+
+    /// Apply a change set and return the patch result.
+    #[wasm_bindgen(js_name = applyJson)]
+    pub fn apply_json(&mut self, change_set: &str) -> Result<String, JsError> {
+        self.inner.apply_json(change_set).map_err(a11y_err)
+    }
+
+    /// Undo the most recent applied change.
+    #[wasm_bindgen(js_name = undoJson)]
+    pub fn undo_json(&mut self) -> Result<String, JsError> {
+        self.inner.undo().map(|r| a11y_json(&r)).map_err(a11y_err)
+    }
+
+    /// Undo one earlier change by its ledger sequence number.
+    #[wasm_bindgen(js_name = undoEntryJson)]
+    pub fn undo_entry_json(&mut self, seq: u32) -> Result<String, JsError> {
+        self.inner
+            .undo_entry(u64::from(seq))
+            .map(|r| a11y_json(&r))
+            .map_err(a11y_err)
+    }
+
+    /// Redo the most recently undone change.
+    #[wasm_bindgen(js_name = redoJson)]
+    pub fn redo_json(&mut self) -> Result<String, JsError> {
+        self.inner.redo().map(|r| a11y_json(&r)).map_err(a11y_err)
+    }
+
+    /// The current revision as a file.
+    #[wasm_bindgen(js_name = toBytes)]
+    pub fn to_bytes(&self) -> Result<Vec<u8>, JsError> {
+        self.inner.bytes().map_err(a11y_err)
+    }
+
+    /// The bytes first opened, unchanged.
+    #[wasm_bindgen(js_name = originalBytes)]
+    pub fn original_bytes(&self) -> Vec<u8> {
+        self.inner.original_bytes().to_vec()
+    }
+
+    /// Operation kinds with a native writer for this document's format.
+    #[wasm_bindgen(js_name = supportedOperationsJson)]
+    pub fn supported_operations_json(&self) -> String {
+        a11y_json(&crate::a11y::patch::supported_operations(self.inner.format()))
+    }
+}
