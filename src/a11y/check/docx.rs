@@ -41,13 +41,46 @@ const VISUAL_HEADINGS: Rule = Rule {
 };
 const LISTS: Rule = Rule {
     id: "docx.list.native",
-    version: 1,
+    version: 2,
     title: "Lists use native numbering",
-    description: "Runs of paragraphs that start with typed bullets or numbers, with no native list numbering, are listed for review.",
+    description: "Runs of paragraphs that start with typed bullets or numbers, with no native list numbering, are listed for review and can be made a native list.",
+    wcag: &[("1.3.1", "Info and Relationships", "requirement")],
+    fixes: &["make_list"],
+    limitation: Some(
+        "A list is recognised by the bullets or numbers typed at the start of two or more consecutive paragraphs. A list marked only by indentation or by a picture is not found, and nested levels are written as one level.",
+    ),
+};
+const BLANK: Rule = Rule {
+    id: "docx.text.blank-paragraphs",
+    version: 1,
+    title: "Space is not made with empty paragraphs",
+    description: "Three or more empty paragraphs in a row, used to push content down the page, are listed for review.",
+    wcag: &[("1.3.1", "Info and Relationships", "impact")],
+    fixes: &[],
+    limitation: Some(
+        "Only empty paragraphs are counted. Space made with repeated spaces or tabs inside a paragraph is not.",
+    ),
+};
+const FLOATING: Rule = Rule {
+    id: "docx.object.floating",
+    version: 1,
+    title: "Objects sit in line with the text",
+    description: "Pictures, charts and shapes that float over or beside the text are listed for review, because they are read where they are anchored and not where they appear.",
+    wcag: &[("1.3.2", "Meaningful Sequence", "impact")],
+    fixes: &[],
+    limitation: Some(
+        "Whether the anchor is in a sensible place in the reading order is not judged; every floating object is listed.",
+    ),
+};
+const HEADER_CELLS: Rule = Rule {
+    id: "docx.table.header-cells",
+    version: 1,
+    title: "Header cells have text",
+    description: "Every cell of a table's header row holds text, so each column has a name.",
     wcag: &[("1.3.1", "Info and Relationships", "requirement")],
     fixes: &[],
     limitation: Some(
-        "There is no native writer for lists: creating numbering definitions is left to the authoring application.",
+        "Only a row marked as a header is checked. A header cell that holds a picture and no text is reported as empty.",
     ),
 };
 const TABLE_HEADER: Rule = Rule {
@@ -104,11 +137,11 @@ const LANGUAGE: Rule = Rule {
 };
 const CONTRAST: Rule = Rule {
     id: "docx.text.contrast",
-    version: 1,
+    version: 2,
     title: "Text has enough contrast",
     description: "Text colour against its stated background meets 4.5:1, or 3:1 for large text.",
     wcag: &[("1.4.3", "Contrast (Minimum)", "requirement")],
-    fixes: &[],
+    fixes: &["set_text_color"],
     limitation: Some(
         "Only colours stated on runs, paragraphs, table cells and the page are resolved. Table-style shading, theme tints, text in shapes, text over pictures and images of text are not evaluated.",
     ),
@@ -118,31 +151,126 @@ fn is_drawing(kind: NodeKind) -> bool {
     matches!(kind, NodeKind::Image | NodeKind::Chart | NodeKind::Shape | NodeKind::Group)
 }
 
-fn looks_like_list_item(text: &str) -> bool {
-    let t = text.trim_start();
-    let mut chars = t.chars();
-    let Some(first) = chars.next() else {
-        return false;
+/// How a list item typed by hand is labelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedLabel {
+    /// A bullet character.
+    Bullet,
+    /// A number.
+    Decimal {
+        /// The number typed, which is where the list starts.
+        value: u32,
+        /// Whether the label ends in `)` and not `.`.
+        paren: bool,
+    },
+    /// A single lower-case letter.
+    LowerLetter {
+        /// The letter's place in the alphabet: `b` is 2.
+        value: u32,
+        /// Whether the label ends in `)` and not `.`.
+        paren: bool,
+    },
+    /// A single upper-case letter.
+    UpperLetter {
+        /// The letter's place in the alphabet: `B` is 2.
+        value: u32,
+        /// Whether the label ends in `)` and not `.`.
+        paren: bool,
+    },
+}
+
+impl TypedLabel {
+    /// Whether two labels belong to one list: both bullets, or the same
+    /// kind of number.
+    pub fn same_list(self, other: TypedLabel) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
+/// The label a paragraph's text starts with when it reads as a typed list
+/// item, and how many characters the label takes with the white space on
+/// both sides of it: `"  2) second"` is `Decimal { value: 2, paren: true }`
+/// over five characters.
+pub fn typed_list_label(text: &str) -> Option<(TypedLabel, usize)> {
+    let lead = text.chars().take_while(|c| c.is_whitespace()).count();
+    let t: Vec<char> = text.chars().skip(lead).collect();
+    let first = *t.first()?;
+    let space_after = |from: usize| -> Option<usize> {
+        let n = t[from..].iter().take_while(|c| c.is_whitespace()).count();
+        (n > 0).then_some(n)
     };
     if matches!(
         first,
         '•' | '·' | '◦' | '▪' | '■' | '–' | '—' | '*' | '-' | '○' | '●' | '➢' | '✓'
     ) {
-        return chars.next().is_some_and(char::is_whitespace);
+        return space_after(1).map(|n| (TypedLabel::Bullet, lead + 1 + n));
     }
-    let lead: String = t
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric())
-        .collect();
-    let rest = &t[lead.len()..];
-    let numbered = !lead.is_empty()
-        && lead.len() <= 3
-        && (lead.chars().all(|c| c.is_ascii_digit()) || lead.len() == 1);
-    numbered
-        && (rest.starts_with(". ")
-            || rest.starts_with(") ")
-            || rest.starts_with(".\t")
-            || rest.starts_with(")\t"))
+    let word = t.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+    if word == 0 || word > 3 {
+        return None;
+    }
+    let digits = t[..word].iter().all(|c| c.is_ascii_digit());
+    if !digits && word != 1 {
+        return None;
+    }
+    let paren = match t.get(word) {
+        Some('.') => false,
+        Some(')') => true,
+        _ => return None,
+    };
+    let n = space_after(word + 1)?;
+    let label = if digits {
+        let value = t[..word].iter().collect::<String>().parse().ok()?;
+        TypedLabel::Decimal { value, paren }
+    } else if first.is_ascii_lowercase() {
+        TypedLabel::LowerLetter {
+            value: first as u32 - 'a' as u32 + 1,
+            paren,
+        }
+    } else {
+        TypedLabel::UpperLetter {
+            value: first as u32 - 'A' as u32 + 1,
+            paren,
+        }
+    };
+    Some((label, lead + word + 1 + n))
+}
+
+/// The body paragraphs of a document in order, as the list rule reads them.
+pub fn body_paragraphs(snap: &DocumentSnapshot) -> Vec<&Node> {
+    snap.nodes
+        .iter()
+        .filter(|n| n.context.story.as_deref() == Some("body"))
+        .filter(|n| n.kind == NodeKind::Paragraph)
+        .collect()
+}
+
+/// Runs of two or more consecutive paragraphs that read as one typed list:
+/// no native numbering, no heading role, and labels of one kind. Each run is
+/// `(first index, one past the last)` into `paragraphs`.
+pub fn typed_list_runs(paragraphs: &[&Node]) -> Vec<(usize, usize)> {
+    let label = |p: &Node| {
+        (p.semantics.list.is_none() && p.semantics.role.is_none())
+            .then(|| typed_list_label(p.text.as_deref().unwrap_or("")))
+            .flatten()
+            .map(|(l, _)| l)
+    };
+    let mut runs = Vec::new();
+    let mut start: Option<(usize, TypedLabel)> = None;
+    for i in 0..=paragraphs.len() {
+        let here = paragraphs.get(i).and_then(|p| label(p));
+        let continues = matches!((start, here), (Some((_, first)), Some(l)) if first.same_list(l));
+        if continues {
+            continue;
+        }
+        if let Some((from, _)) = start.take() {
+            if i - from >= 2 {
+                runs.push((from, i));
+            }
+        }
+        start = here.map(|l| (i, l));
+    }
+    runs
 }
 
 pub(super) fn run(ctx: &mut Ctx) {
@@ -305,37 +433,138 @@ pub(super) fn run(ctx: &mut Ctx) {
     }
 
     ctx.rule(&LISTS);
-    let mut run_start: Option<usize> = None;
-    for (i, p) in paragraphs.iter().enumerate() {
-        let typed = p.semantics.list.is_none()
-            && p.semantics.role.is_none()
-            && looks_like_list_item(p.text.as_deref().unwrap_or(""));
-        if typed && run_start.is_none() {
-            run_start = Some(i);
-        }
-        if (!typed || i + 1 == paragraphs.len()) && run_start.is_some() {
-            let start = run_start.take().unwrap_or(i);
-            let end = if typed { i + 1 } else { i };
-            if end - start >= 2 {
+    for (start, end) in typed_list_runs(&paragraphs) {
+        let first = paragraphs[start];
+        let items: Vec<&str> = paragraphs[start..end]
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect();
+        let numbered = !matches!(
+            typed_list_label(first.text.as_deref().unwrap_or("")),
+            Some((TypedLabel::Bullet, _))
+        );
+        ctx.report(
+            &LISTS,
+            Some(first),
+            Outcome::NeedsReview,
+            Severity::Warning,
+            format!("{} paragraphs look like a typed list", end - start),
+            "The paragraphs start with typed bullets or numbers instead of native list numbering, so a screen reader does not announce a list or its length.",
+            vec![
+                Evidence::new("list.items", (end - start).to_string(), 0.7),
+                Evidence::new("list.firstItem", first.text.clone().unwrap_or_default().chars().take(60).collect::<String>(), 0.7),
+            ],
+            FixInfo {
+                fixability: Fixability::Automatic,
+                operations: vec![op(
+                    "make_list",
+                    Some(first),
+                    json!({"list": null}),
+                    json!({"items": items, "kind": if numbered { "number" } else { "bullet" }, "stripLabels": true}),
+                )],
+                inputs: Vec::new(),
+                note: Some("Apply only if these paragraphs are one list. Each becomes a native list item and its typed bullet or number is removed, so the list keeps one marker; the marker and its indent are then drawn by the application and can look different.".to_string()),
+                changes_rendering: true,
+            },
+        );
+    }
+    ctx.rule(&BLANK);
+    {
+        let empty = |p: &Node| {
+            p.text.as_deref().is_none_or(|t| t.trim().is_empty()) && p.children.is_empty()
+        };
+        let mut at = 0;
+        let mut found = false;
+        while at < paragraphs.len() {
+            if !empty(paragraphs[at]) {
+                at += 1;
+                continue;
+            }
+            let start = at;
+            while at < paragraphs.len() && empty(paragraphs[at]) {
+                at += 1;
+            }
+            if at - start >= 3 {
+                found = true;
                 ctx.report(
-                    &LISTS,
+                    &BLANK,
                     Some(paragraphs[start]),
                     Outcome::NeedsReview,
-                    Severity::Warning,
-                    format!("{} paragraphs look like a typed list", end - start),
-                    "The paragraphs start with typed bullets or numbers instead of native list numbering, so a screen reader does not announce a list or its length.",
-                    vec![Evidence::new("list.items", (end - start).to_string(), 0.7), Evidence::new("list.firstItem", paragraphs[start].text.clone().unwrap_or_default().chars().take(60).collect::<String>(), 0.7)],
-                    FixInfo::manual("Apply a list style in the authoring application; creating numbering definitions is not written here."),
+                    Severity::Advisory,
+                    format!("{} empty paragraphs in a row", at - start),
+                    "Empty paragraphs used for spacing are announced as blank lines by some screen readers and move when the text reflows. Use space before or after the paragraph, or a page break.",
+                    vec![Evidence::new("paragraphs.empty", (at - start).to_string(), 1.0)],
+                    FixInfo::manual("Remove the empty paragraphs and set paragraph spacing or a page break in the authoring application, or in the Editor tab."),
                 );
             }
         }
+        if !found && !paragraphs.is_empty() {
+            ctx.pass(&BLANK, None, "No run of empty paragraphs is used for spacing");
+        }
     }
+
+    ctx.rule(&FLOATING);
+    for node in snap.nodes.iter().filter(|n| is_drawing(n.kind)) {
+        if node.semantics.decorative == Some(true) {
+            continue;
+        }
+        if node.props.get("floating").and_then(Value::as_bool) == Some(true) {
+            ctx.report(
+                &FLOATING,
+                Some(node),
+                Outcome::NeedsReview,
+                Severity::Advisory,
+                "The object floats over or beside the text",
+                "A floating object is read at the paragraph it is anchored to, which can be far from where it is seen, and some screen readers skip it. In line with text, it is read in place.",
+                vec![Evidence::new("drawing.wrap", "anchored (wp:anchor)", 1.0)],
+                FixInfo::manual("Set the object's text wrapping to 'In line with text' in the authoring application, or check that its anchor sits where it should be read."),
+            );
+        } else {
+            ctx.pass(&FLOATING, Some(node), "The object is in line with the text");
+        }
+    }
+
     for p in paragraphs
         .iter()
         .filter(|p| p.semantics.list.is_some())
         .take(1)
     {
         ctx.pass(&LISTS, Some(p), "The document uses native list numbering");
+    }
+
+    ctx.rule(&HEADER_CELLS);
+    for t in snap
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Table && n.semantics.header_row == Some(true))
+    {
+        let Some(row) = t.children.first().and_then(|r| snap.node(r)) else {
+            continue;
+        };
+        let cells: Vec<&Node> = row.children.iter().filter_map(|c| snap.node(c)).collect();
+        let blank = cells
+            .iter()
+            .filter(|c| {
+                !c.children
+                    .iter()
+                    .filter_map(|p| snap.node(p))
+                    .any(|p| p.text.as_deref().is_some_and(|t| !t.trim().is_empty()))
+            })
+            .count();
+        if blank == 0 {
+            ctx.pass(&HEADER_CELLS, Some(t), "Every header cell has text");
+        } else {
+            ctx.report(
+                &HEADER_CELLS,
+                Some(t),
+                Outcome::Fail,
+                Severity::Warning,
+                format!("{blank} of {} header cells are empty", cells.len()),
+                "A column whose header cell is empty has no name: a screen reader announces the cells under it with nothing to say what they are.",
+                vec![Evidence::new("table.headerCells", cells.len().to_string(), 1.0), Evidence::new("table.headerCells.empty", blank.to_string(), 1.0)],
+                FixInfo::manual("Type a name into each empty header cell: click the cell in Edit Text, or use the Editor tab."),
+            );
+        }
     }
 
     ctx.rule(&TABLE_HEADER);
@@ -527,7 +756,28 @@ pub(super) fn run(ctx: &mut Ctx) {
                     Evidence::new("contrast.backgroundSource", style["backgroundSource"].as_str().unwrap_or(""), 1.0),
                     Evidence::new("contrast.ratio", format!("{ratio:.2}"), 1.0),
                 ],
-                FixInfo::manual("Change the text or background colour in the authoring application; colours are not written here."),
+                {
+                    let fg = style["color"].as_str().and_then(contrast::parse_hex);
+                    let bg = style["background"].as_str().and_then(contrast::parse_hex);
+                    match fg.zip(bg).and_then(|(fg, bg)| contrast::nearest_passing(fg, bg, need)) {
+                        Some(better) => FixInfo {
+                            fixability: Fixability::NeedsInput,
+                            operations: vec![op(
+                                "set_text_color",
+                                Some(p),
+                                json!({}),
+                                json!({"color": contrast::to_hex(better), "from": style["color"].as_str().unwrap_or("")}),
+                            )],
+                            inputs: vec![fix_input("value.color", "Text colour (six hex digits)", "text")],
+                            note: Some(format!(
+                                "The suggested colour is the nearest to the present one that reaches {need}:1 on this background. It replaces the present colour on the runs of this paragraph that use it{}.",
+                                if uncertain { "; check the background first, which was assumed" } else { "" }
+                            )),
+                            changes_rendering: true,
+                        },
+                        None => FixInfo::manual("Change the text or background colour in the authoring application."),
+                    }
+                },
             ),
             None if styles.iter().any(|s| s["color"].as_str().is_some_and(|c| c != "auto")) => ctx.pass(&CONTRAST, Some(p), "Stated text colours meet the minimum"),
             None => {},

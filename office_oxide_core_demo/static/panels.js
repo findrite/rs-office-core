@@ -357,7 +357,8 @@ function renderAutoTag() {
   $('atApply').disabled = accepted.length === 0;
   $('atApply').textContent = accepted.length ? `Apply ${accepted.length} accepted` : 'Apply accepted';
   $('atCount').textContent = `${shown.length} of ${set_.proposals.length}`;
-  $('atSummary').textContent = `Analysis ${set_.analysisId.slice(0, 10)} of revision ${set_.revision}. ${set_.notes.join(' ')}`;
+  $('atSummary').textContent = `Analysis ${set_.analysisId.slice(0, 10)} of revision ${set_.revision}. ${set_.notes.join(' ')}`
+    + (set_.layoutViews?.length ? '' : ' No layout regions were used: run Layout Detection on a page first to add them as evidence.');
   const by = (prov) => set_.proposals.filter((p) => p.provenance === prov).length;
   fill($('atChips'), ...['native', 'style', 'layout', 'heuristic'].filter((p) => by(p)).map((p) => el('span', { class: 'vt-chip' }, el('b', {}, String(by(p))), ` ${p}`)));
   fill(list, ...shown.map((p) => {
@@ -371,7 +372,8 @@ function renderAutoTag() {
       el('span', { class: 'ct-text' }, clip(n ? nodeLabel(n) : p.target, 60), el('small', {}, props)),
       el('span', { class: 'ct-page' }, `${Math.round(p.confidence * 100)}%`));
   }));
-  function pick(p) { atSelected = p.id; select([p.target], 'autotag'); renderAutoTag(); renderAutoTagDetail(p); }
+  // A list is shown through all of its items, not only the first.
+  function pick(p) { atSelected = p.id; select(p.operations?.[0]?.value?.items ?? [p.target], 'autotag'); renderAutoTag(); renderAutoTagDetail(p); }
 }
 
 function renderAutoTagDetail(p) {
@@ -405,6 +407,22 @@ function initAutoTag() {
 // =====================================================================
 
 const openOutcome = (f) => f.outcome === 'fail' || f.outcome === 'needs_review';
+const isPdfUa = (s) => s.standard.startsWith('PDF/UA');
+const standardKey = (s) => `${s.standard}|${s.clause}`;
+const standardShort = (s) => (isPdfUa(s) ? `PDF/UA ${s.clause}` : `WCAG ${s.clause}`);
+
+/** Whether a finding or rule bears on the standard filter's value: all, a whole standard, or one clause. */
+function matchesStandard(standards, wanted) {
+  if (wanted === 'all') return true;
+  if (wanted === 'wcag') return standards.some((s) => !isPdfUa(s));
+  if (wanted === 'pdfua') return standards.some(isPdfUa);
+  return standards.some((s) => standardKey(s) === wanted);
+}
+
+function standardBadges(standards) {
+  return el('div', { class: 'ck-standards' }, ...standards.map((s) => el('span', { class: `at-badge ${isPdfUa(s) ? 'style' : 'native'}`, title: `${s.standard} — ${s.relation === 'requirement' ? 'the rule tests this' : s.relation === 'export' ? 'a PDF exported from this file builds the required structure from this property' : 'the rule bears on this'}` }, `${standardShort(s)} · ${s.relation}`)));
+}
+
 const fixableHere = (f) => ['automatic', 'needs_input'].includes(f.fix.fixability) && f.fix.operations?.length > 0;
 
 function renderChecker() {
@@ -418,9 +436,19 @@ function renderChecker() {
   const ruleSelect = $('ckFilterRule');
   const wanted = ruleSelect.value;
   fill(ruleSelect, el('option', { value: 'all' }, 'All rules'), ...report.rules.map((r) => el('option', { value: r.ruleId, selected: r.ruleId === wanted }, `${r.title} (${r.fail + r.needsReview})`)));
+  const standardSelect = $('ckFilterStandard');
+  const wantedStandard = standardSelect.value || 'all';
+  const clauses = new Map();
+  for (const r of report.rules) for (const st of r.standards) clauses.set(standardKey(st), st);
+  const sorted = [...clauses.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+  fill(standardSelect,
+    el('option', { value: 'all' }, 'All standards'),
+    el('option', { value: 'wcag', selected: wantedStandard === 'wcag' }, 'WCAG 2.2 (any criterion)'),
+    el('option', { value: 'pdfua', selected: wantedStandard === 'pdfua' }, 'PDF/UA-1 (any clause)'),
+    ...sorted.map(([key, st]) => el('option', { value: key, selected: key === wantedStandard }, standardShort(st))));
   const outcome = $('ckFilterOutcome').value;
   const shown = report.findings.filter((f) => (outcome === 'all' || (outcome === 'open' ? openOutcome(f) : f.outcome === outcome))
-    && (ruleSelect.value === 'all' || f.ruleId === ruleSelect.value) && (!$('ckFixable').checked || fixableHere(f)));
+    && (ruleSelect.value === 'all' || f.ruleId === ruleSelect.value) && matchesStandard(f.standards ?? [], standardSelect.value) && (!$('ckFixable').checked || fixableHere(f)));
   const n = (o) => report.findings.filter((f) => f.outcome === o).length;
   const fixed = report.findings.filter((f) => f.verification === 'verified_fixed').length;
   $('ckSummary').textContent = `${n('fail')} failing · ${n('needs_review')} need review · ${n('pass')} passing · ${n('not_evaluated') + n('unsupported')} not evaluated`
@@ -465,7 +493,7 @@ function renderFinding(f) {
     f.verification !== 'unverified' && el('span', { class: `ct-pill ${f.verification === 'verified_fixed' ? 'fixed' : 'fail'}` }, f.verification.replace('_', ' ')),
     f.requiresReview && el('span', { class: 'ct-pill needs_review', style: 'margin-left:4px' }, 'needs a person'),
     f.explanation && el('p', { style: 'margin:10px 0;font-size:13px;line-height:1.5' }, f.explanation),
-    f.standards?.length > 0 && el('p', { class: 'ct-note' }, f.standards.map((s) => `${s.standard} ${s.clause} (${s.relation})`).join(' · ')),
+    f.standards?.length > 0 && standardBadges(f.standards),
     f.evidence?.length > 0 && el('div', {}, el('h4', { class: 'ct-h' }, 'Evidence'), el('table', { class: 'prep-table' }, el('tbody', {}, ...f.evidence.map((e) => el('tr', {}, el('td', {}, el('code', {}, e.rule)), el('td', {}, clip(e.value, 200))))))),
     f.source && el('div', {}, el('h4', { class: 'ct-h' }, 'Native source'), kv([['Part', f.source.part], ['Native id', f.source.nativeId ? `${f.source.nativeIdKind} = ${f.source.nativeId}` : null], ['Locator', f.source.locator]])),
     el('h4', { class: 'ct-h' }, 'Fix'),
@@ -489,7 +517,7 @@ function renderFinding(f) {
         return el('label', {}, i.label, control);
       });
       const show = () => { preview.innerHTML = jsonHtml(op); };
-      const button = el('button', { class: `btn small${index === 0 ? ' btn-primary' : ''}`, type: 'button' }, { set_decorative: 'Mark decorative', set_alt_text: 'Set description' }[op.kind] ?? `Apply ${op.kind.replaceAll('_', ' ')}`);
+      const button = el('button', { class: `btn small${index === 0 ? ' btn-primary' : ''}`, type: 'button' }, { set_decorative: 'Mark decorative', set_alt_text: 'Set description', make_list: 'Make it a native list', set_text_color: 'Use this colour' }[op.kind] ?? `Apply ${op.kind.replaceAll('_', ' ')}`);
       button.addEventListener('focus', show);
       button.addEventListener('click', busy(button, async () => {
         for (const i of inputs) {
@@ -517,15 +545,18 @@ function renderRuleCoverage() {
     el('h3', {}, `Rule coverage — ${report.profile}`),
     el('p', { class: 'ct-note', style: 'margin:6px 0 10px' }, report.conformance),
     el('table', { class: 'prep-table' },
-      el('thead', {}, el('tr', {}, ...['Rule', 'Status', 'Pass', 'Fail', 'Review', 'Native fix', 'Not judged'].map((h) => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ...['Rule', 'WCAG 2.2', 'PDF/UA-1', 'Status', 'Pass', 'Fail', 'Review', 'Native fix', 'Not judged'].map((h) => el('th', {}, h)))),
       el('tbody', {}, ...report.rules.map((r) => el('tr', {},
-        el('td', {}, r.title, el('br'), el('code', {}, r.ruleId)), el('td', {}, r.status.replaceAll('_', ' ')), el('td', {}, String(r.pass)), el('td', {}, String(r.fail)), el('td', {}, String(r.needsReview)),
+        el('td', {}, r.title, el('br'), el('code', {}, r.ruleId)),
+        el('td', {}, r.standards.filter((st) => !isPdfUa(st)).map((st) => `${st.clause} (${st.relation})`).join('; ') || '—'),
+        el('td', {}, r.standards.filter(isPdfUa).map((st) => `${st.clause} (${st.relation})`).join('; ') || 'no counterpart'),
+        el('td', {}, r.status.replaceAll('_', ' ')), el('td', {}, String(r.pass)), el('td', {}, String(r.fail)), el('td', {}, String(r.needsReview)),
         el('td', {}, r.fixOperations.length ? r.fixOperations.join(', ') : 'none'), el('td', {}, r.limitation ?? '—'))))));
 }
 
 function initChecker() {
   $('ckRun').addEventListener('click', busy($('ckRun'), async () => { $('ckBusy').hidden = false; try { await runCheck(); } finally { $('ckBusy').hidden = true; } }));
-  for (const id of ['ckFilterOutcome', 'ckFilterRule', 'ckFixable']) $(id).addEventListener('change', renderChecker);
+  for (const id of ['ckFilterOutcome', 'ckFilterRule', 'ckFilterStandard', 'ckFixable']) $(id).addEventListener('change', renderChecker);
   for (const id of ['ckUndo', 'edUndo']) $(id).addEventListener('click', busy($(id), undo));
   for (const id of ['ckRedo', 'edRedo']) $(id).addEventListener('click', busy($(id), redo));
   $('ckRules').addEventListener('click', renderRuleCoverage);

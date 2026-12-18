@@ -3,8 +3,12 @@
 import { $, el, fill, state, set, on, select, engine, terminateEngine, toast, formatBytes, clip, adoptState, runCheck } from './core.js';
 import * as viewer from './viewer.js';
 import { initPanels } from './panels.js';
+import { initExtract } from './extract.js';
+import { initEditorTab } from './editor-tab.js';
+import { initVision } from './vision.js';
 
-const MODES = { preview: 'read', structure: 'tag', autotag: 'tag', checker: 'tag', edit: 'edit' };
+const MODES = { preview: 'read', textcoord: 'tag', pageimage: 'read', layout: 'tag', ocr: 'read', structure: 'tag', autotag: 'tag', checker: 'tag', edit: 'edit' };
+const LEGACY = { doc: ['doc', 'xls', 'ppt'], dot: ['doc', 'xls', 'ppt'], xls: ['xls', 'doc', 'ppt'], xlt: ['xls', 'doc', 'ppt'], xla: ['xls', 'doc', 'ppt'], ppt: ['ppt', 'doc', 'xls'], pps: ['ppt', 'doc', 'xls'], pot: ['ppt', 'doc', 'xls'] };
 const UNIT = { docx: 'Pages', pptx: 'Slides', xlsx: 'Sheets' };
 const FORMAT_NAME = { docx: 'Word (DOCX)', pptx: 'PowerPoint (PPTX)', xlsx: 'Excel (XLSX)' };
 
@@ -55,7 +59,7 @@ function fail(message) {
 
 function explain(e, name) {
   switch (e.code) {
-    case 'INVALID_PACKAGE': return `${name} could not be opened: it is not a readable Office package. ${e.message} Legacy .doc, .ppt and .xls files must be saved as .docx, .pptx or .xlsx first; a password-protected file must have its password removed.`;
+    case 'INVALID_PACKAGE': return `${name} could not be opened: it is not a readable Office document. ${e.message} A password-protected file must have its password removed first.`;
     case 'UNSUPPORTED_FORMAT': return `${name} is a ZIP package, but not a Word, PowerPoint or Excel document.`;
     case 'LIMIT_EXCEEDED': return `${name} is too large for this demo: ${e.message}`;
     case 'CANCELLED': return null;
@@ -68,14 +72,30 @@ async function openBytes(buffer, name) {
   const stale = () => token !== loadToken;
   $('loadError').hidden = true;
   progress('Reading the package');
-  const bytes = new Uint8Array(buffer);
-  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
-    const ole = bytes[0] === 0xd0 && bytes[1] === 0xcf;
-    return fail(ole
-      ? `${name} is a legacy binary Office file or an encrypted one. Save it as .docx, .pptx or .xlsx (and remove any password) and upload that.`
-      : `${name} is not an Office package: a .docx, .pptx or .xlsx file is a ZIP archive, and this file is not.`);
-  }
+  let bytes = new Uint8Array(buffer);
+  let conversion = null;
+  const zip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  const ole = bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf;
+  if (!zip && !ole) return fail(`${name} is not an Office document: a .docx, .pptx or .xlsx file is a ZIP archive and a .doc, .ppt or .xls file is a compound file, and this file is neither.`);
   try {
+    if (ole) {
+      // A legacy binary file: office_oxide converts it to its OOXML sibling
+      // here, and every tab then works on the converted package.
+      progress('Converting the legacy file to Office Open XML');
+      const sourceBytes = bytes.slice();
+      const candidates = LEGACY[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase()] ?? ['doc', 'xls', 'ppt'];
+      let converted;
+      try {
+        converted = await engine('convert', { bytes: bytes.slice().buffer, candidates });
+      } catch (e) {
+        if (stale()) return;
+        return fail(`${name} is a compound file, but it could not be read as a legacy Word, Excel or PowerPoint document. If it is a password-protected .docx, .xlsx or .pptx, remove the password and upload it again. (${e.message})`);
+      }
+      if (stale()) return;
+      conversion = { sourceName: name, sourceBytes, report: converted.report };
+      bytes = new Uint8Array(converted.bytes);
+      name = `${name.replace(/\.[^.]+$/, '')}.${converted.report.to}`;
+    }
     // The engine decides the format from the package's content types, not from the file name.
     const opened = await engine('open', { bytes: bytes.slice().buffer });
     if (stale()) return;
@@ -87,7 +107,7 @@ async function openBytes(buffer, name) {
     set({
       doc: adoptState(opened.state, { name, size: bytes.length, format }), snapshot, supported: JSON.parse(opened.supported),
       report: null, proposals: null, reviews: new Map(), selection: { ids: [], source: null, note: null }, finding: null,
-      lastChangeSet: null, lastResult: null, layoutEvidence: null, sourceMap: null, renderNote: null,
+      lastChangeSet: null, lastResult: null, layoutEvidence: null, sourceMap: null, renderNote: null, conversion, layoutRegions: [],
     });
     const renderer = await viewer.openRenderer(format, bytes, (text) => { if (!stale()) progress(text); });
     if (stale()) { renderer.dispose(); return; }
@@ -100,7 +120,9 @@ async function openBytes(buffer, name) {
     progress('Checking accessibility');
     await runCheck();
     progress(null);
-    toast(`${name} opened: ${FORMAT_NAME[format]}, ${renderer.count} ${UNIT[format].toLowerCase()}`);
+    toast(conversion
+      ? `${conversion.sourceName} converted to .${format} and opened: ${renderer.count} ${UNIT[format].toLowerCase()}. See the Conversion tab.`
+      : `${name} opened: ${FORMAT_NAME[format]}, ${renderer.count} ${UNIT[format].toLowerCase()}`);
   } catch (e) {
     if (stale()) return;
     console.error(e);
@@ -172,7 +194,10 @@ on((what) => {
 // ---------- start ----------
 
 initPanels();
+initExtract();
+initVision();
 fetch('/api/status').then((r) => r.json()).then((status) => {
+  initEditorTab(!!status.editor);
   const missing = Object.entries(status.packages).filter(([name, ok]) => !ok && ['docx', 'pptx', 'xlsx', 'fonts'].includes(name)).map(([name]) => name);
   if (!status.engine) fail('The office_oxide WASM package is not built (static/pkg is missing). Build it as the README says and reload.');
   else if (missing.length) fail(`BetterOffice package(s) not built: ${missing.join(', ')}. Documents in those formats cannot be rendered until they are; see the README.`);

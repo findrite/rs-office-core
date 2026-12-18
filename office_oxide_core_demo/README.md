@@ -11,10 +11,19 @@ the left, tabs on the right.
 
 | Tab | What it does |
 | --- | --- |
-| Preview / Reader | BetterOffice rendering. Navigate, zoom, search, select, copy. Read only: the revision and the bytes never change here. |
+| Preview / Reader | BetterOffice rendering. Navigate, zoom, search, select, copy, and read the view aloud with the browser's voice. Read only: the revision and the bytes never change here. |
+| Text | The current revision read by office_oxide's reader: plain text, Markdown, HTML (source or rendered in a sandboxed frame) and the intermediate representation, whole or one section, slide or sheet at a time. Copy or download. |
+| Images | Every picture part stored in the package, with its size, where it is used and whether that use has alternative text. Download a picture or open it in the Explorer. |
+| OOXML Explorer | The package part by part: content type, size, hash, relationships out and in, the XML re-indented or as written, pictures, and a hex view of binary parts. |
+| Text Coordinate Extract | The layout fragments of the view on screen with their rectangles and the native node each maps to. Click a row to select the node; download the view as JSON. |
+| Page Image | The page, slide or sheet on screen drawn by BetterOffice as a PNG, at 1×, 2× or 3×, in the browser. |
+| Layout Detection | A document layout model run on that picture: titles, text, list items, tables, pictures. Each region is set against the native objects inside it; click one to select them. The regions become evidence in Auto tag. Needs the service in `ml/`. |
+| OCR Detection | Text found and read in the rendered view or in one picture stored in the document. For a picture that contains text, the text can be written as its alternative text. Needs the service in `ml/`. |
+| Conversion | A legacy `.doc`, `.xls` or `.ppt` is converted to `.docx`, `.xlsx` or `.pptx` on upload (`WasmDocument.convertTo`) and opened in every tab. This tab sets what was read from the original beside what a fresh read of the result finds, and says what the conversion does not carry over. |
 | Structure / Tagging | Native structure tree, click or draw a box to resolve native targets, edit supported accessibility properties. |
-| Auto tag | Suggestions from native evidence first, then styles, layout and rules of thumb. Review, then apply what has a native writer. |
-| Accessibility Checker | One rule profile per format, filters, source-linked highlights, fix previews, verification after each commit. |
+| Auto tag | Suggestions from native evidence first, then styles, the regions Layout Detection found on this revision, and rules of thumb. Word: headings, table header rows, and lists typed by hand, which are written as native numbering (`make_list`). Review, then apply what has a native writer. |
+| Accessibility Checker | One rule profile per format. Each rule and finding names its WCAG 2.2 success criterion and, where one exists, the PDF/UA-1 clause and Matterhorn checkpoint a PDF exported from the file depends on it for. Filter by outcome, rule or standard; source-linked highlights, fix previews, verification after each commit. No PDF is produced or checked. |
+| Editor | BetterOffice's full editors (Word, Excel, PowerPoint) on the current revision, in a frame of their own. "Apply to document" saves from the editor and hands the file to the revision coordinator (`Session::adopt`), where it is validated, read back and checked, and can be undone. Edits made on an earlier revision are refused. |
 | Edit Text | Constrained native text edits with undo and redo. |
 | JSON / Inspector | Every contract: snapshot, layout evidence, source map, report, proposals, change sets, results. Import a change set. |
 | Export | The updated file in its original format, diagnostic JSON, and a reopen-and-verify of the exported bytes. |
@@ -65,6 +74,42 @@ bun run --filter '@betteroffice/docx' build      # five WASM modules; the slowes
 
 These write `packages/*/dist`, which is git-ignored in BetterOffice. Nothing
 in the BetterOffice repository is modified.
+
+### 2b. The Editor tab (once, and after pulling BetterOffice)
+
+```bash
+cd ../../betteroffice
+bun run --filter '@betteroffice/docx-i18n' build && bun run --filter '@betteroffice/xlsx-i18n' build && bun run --filter '@betteroffice/pptx-i18n' build
+bun run --filter '@betteroffice/docx-react' build && bun run --filter '@betteroffice/xlsx-react' build && bun run --filter '@betteroffice/pptx-react' build
+cd ../office_oxide/office_oxide_core_demo
+./build-editor.sh          # bundles React and the three editors into static/editor/
+```
+
+`static/editor/` is built output. Without it the Editor tab says so and every
+other tab works.
+
+### 2c. Layout and OCR service (optional; for Layout Detection and OCR Detection)
+
+`ml/` is a small service of its own, outside the office_oxide workspace,
+because it depends on the `rs-pdf-core` repository beside this one (its
+layout detector, OCR pipeline, models in `runtime/` and the ONNX Runtime
+library in `runtime/onnxruntime/`).
+
+```bash
+cd ml
+cargo run --release        # listens on 127.0.0.1:3101
+cargo test --release       # its own tests
+```
+
+`RS_PDF_CORE_RUNTIME_DIR`, `ORT_DYLIB_PATH` and `OFFICE_OXIDE_ML_PORT`
+override where it looks and listens; the demo server reaches it at
+`OFFICE_OXIDE_ML_URL` (default `http://127.0.0.1:3101`). Its `Cargo.lock`
+was started from rs-pdf-core's so that the ONNX Runtime binding is the
+version rs-pdf-core is written against. When it is not running, the two tabs
+say so and how to start it.
+
+The two tabs send a picture of the rendered view, or one picture from the
+document, to this service on this machine. Nothing else leaves the browser.
 
 ### 3. office_oxide WASM (after any change under `src/a11y` or `src/wasm.rs`)
 

@@ -70,12 +70,31 @@ fn proposal(
 
 /// Suggest roles and properties for a snapshot.
 pub fn propose(snap: &DocumentSnapshot) -> ProposalSet {
+    propose_with_layout(snap, None)
+}
+
+/// [`propose`], with the regions a layout model found in pictures of the
+/// document as further evidence. The regions never override what the file
+/// states: they raise or add suggestions for content the file leaves
+/// unmarked. Hints made for another document or revision are refused in a
+/// note and not used.
+pub fn propose_with_layout(snap: &DocumentSnapshot, hints: Option<&LayoutHints>) -> ProposalSet {
     let mut proposals = Vec::new();
     let mut notes = Vec::new();
     match snap.format {
         Format::Docx => docx(snap, &mut proposals, &mut notes),
         Format::Pptx => pptx(snap, &mut proposals, &mut notes),
         Format::Xlsx => xlsx(snap, &mut proposals, &mut notes),
+    }
+    if let Some(hints) = hints {
+        if hints.document_id != snap.document_id || hints.revision != snap.revision {
+            notes.push(format!(
+                "Layout regions were given for revision {} of {}; this is revision {} of {}, so they were not used.",
+                hints.revision, hints.document_id, snap.revision, snap.document_id
+            ));
+        } else {
+            layout(snap, hints, &mut proposals, &mut notes);
+        }
     }
     let digest: String = proposals
         .iter()
@@ -96,6 +115,224 @@ pub fn propose(snap: &DocumentSnapshot) -> ProposalSet {
         proposals,
         notes,
     }
+}
+
+/// What a layout model calls a region, reduced to the roles used here.
+fn region_role(label: &str) -> Option<&'static str> {
+    let l = label.to_ascii_lowercase().replace([' ', '_'], "-");
+    match l.as_str() {
+        "title" | "doc-title" | "section-header" | "paragraph-title" | "heading" => Some("heading"),
+        "list-item" | "list" => Some("listItem"),
+        "table" => Some("table"),
+        "picture" | "figure" | "image" | "chart" => Some("figure"),
+        _ => None,
+    }
+}
+
+/// Fold layout regions into the proposals.
+///
+/// A region agrees with an existing suggestion: its evidence is added and
+/// the confidence raised. A region marks content nothing else suggested
+/// anything for: a suggestion is added, with the layout as its only
+/// evidence and a confidence that says so. A region over content the file
+/// already marks natively changes nothing.
+fn layout(
+    snap: &DocumentSnapshot,
+    hints: &LayoutHints,
+    out: &mut Vec<Proposal>,
+    notes: &mut Vec<String>,
+) {
+    let evidence_of = |region: &LayoutRegion| {
+        Evidence::new(
+            "layout.region",
+            format!("{} ({:.2})", region.label, region.score),
+            region.score.clamp(0.0, 1.0) * 0.5,
+        )
+    };
+    let mut used = 0usize;
+    let mut list_items: Vec<(&Node, &LayoutRegion)> = Vec::new();
+    for region in &hints.regions {
+        let Some(role) = region_role(&region.label) else {
+            continue;
+        };
+        let nodes: Vec<&Node> = region
+            .node_ids
+            .iter()
+            .filter_map(|id| snap.node(id))
+            .collect();
+        match role {
+            "heading" if snap.format == Format::Docx => {
+                // A heading region names one short paragraph; a region that
+                // takes in several is a block of text the model mislabelled.
+                let paragraphs: Vec<&&Node> = nodes
+                    .iter()
+                    .filter(|n| n.kind == NodeKind::Paragraph)
+                    .collect();
+                let [node] = paragraphs.as_slice() else {
+                    continue;
+                };
+                if node.semantics.role.is_some() || node.semantics.list.is_some() {
+                    continue;
+                }
+                if node
+                    .text
+                    .as_deref()
+                    .is_none_or(|t| t.trim().is_empty() || t.chars().count() > 200)
+                {
+                    continue;
+                }
+                used += 1;
+                let id = format!("heading@{}", node.id);
+                if let Some(existing) = out.iter_mut().find(|p| p.id == id) {
+                    existing.evidence.push(evidence_of(region));
+                    existing.confidence = (existing.confidence + 0.15).min(0.9);
+                } else {
+                    let level = if region.label.to_ascii_lowercase().contains("title")
+                        && !region.label.to_ascii_lowercase().contains("paragraph")
+                    {
+                        1
+                    } else {
+                        2
+                    };
+                    out.push(proposal(
+                        node,
+                        "heading",
+                        props(&[("level", json!(level))]),
+                        props(&[("level", Value::Null)]),
+                        vec![evidence_of(region)],
+                        Provenance::Layout,
+                        (0.3 + region.score * 0.3).min(0.6),
+                        persisted(),
+                        vec![Operation::new(
+                            "set_heading_level",
+                            Some(&node.id),
+                            Some(json!({"level": null})),
+                            json!({"level": level}),
+                        )],
+                        false,
+                    ));
+                }
+            },
+            "listItem" if snap.format == Format::Docx => {
+                for node in nodes.iter().filter(|n| n.kind == NodeKind::Paragraph) {
+                    if node.semantics.list.is_none() && node.semantics.role.is_none() {
+                        list_items.push((node, region));
+                    }
+                }
+            },
+            "table" => {
+                let has_native = nodes.iter().any(|n| {
+                    matches!(
+                        n.kind,
+                        NodeKind::Table
+                            | NodeKind::TableRow
+                            | NodeKind::TableCell
+                            | NodeKind::SheetTable
+                            | NodeKind::Cell
+                            | NodeKind::GraphicFrame
+                    )
+                });
+                if has_native || snap.format == Format::Xlsx {
+                    continue;
+                }
+                let Some(first) = nodes.first() else { continue };
+                used += 1;
+                out.push(proposal(
+                    first,
+                    "table",
+                    props(&[("nodes", json!(nodes.len()))]),
+                    Map::new(),
+                    vec![evidence_of(region)],
+                    Provenance::Layout,
+                    (0.25 + region.score * 0.25).min(0.5),
+                    not_persisted("the content is laid out like a table with tabs, spaces or separate text boxes; rebuilding it as a native table moves content and is done in the authoring application"),
+                    Vec::new(),
+                    false,
+                ));
+            },
+            "figure" => {
+                // A figure region with nothing native in it is a picture the
+                // file draws some other way; one over a picture that has no
+                // alternative text agrees with the suggestion already made.
+                for node in nodes.iter().filter(|n| {
+                    matches!(n.kind, NodeKind::Image | NodeKind::Chart | NodeKind::Group)
+                }) {
+                    if let Some(existing) = out
+                        .iter_mut()
+                        .find(|p| p.id == format!("figure@{}", node.id))
+                    {
+                        if !existing.evidence.iter().any(|e| e.rule == "layout.region") {
+                            existing.evidence.push(evidence_of(region));
+                            used += 1;
+                        }
+                    }
+                }
+            },
+            _ => {},
+        }
+    }
+    // Paragraphs the layout calls list items, in document order, become
+    // lists where two or more follow each other.
+    if !list_items.is_empty() {
+        let body = check::docx::body_paragraphs(snap);
+        let position = |id: &str| body.iter().position(|p| p.id == id);
+        let mut marked: Vec<(usize, &Node, &LayoutRegion)> = list_items
+            .iter()
+            .filter_map(|(n, r)| position(&n.id).map(|at| (at, *n, *r)))
+            .collect();
+        marked.sort_by_key(|m| m.0);
+        marked.dedup_by_key(|m| m.0);
+        let mut at = 0;
+        while at < marked.len() {
+            let mut end = at + 1;
+            while end < marked.len() && marked[end].0 == marked[end - 1].0 + 1 {
+                end += 1;
+            }
+            let run = &marked[at..end];
+            at = end;
+            if run.len() < 2 {
+                continue;
+            }
+            let first = run[0].1;
+            let id = format!("list@{}", first.id);
+            used += 1;
+            if let Some(existing) = out.iter_mut().find(|p| p.id == id) {
+                existing.evidence.push(evidence_of(run[0].2));
+                existing.confidence = (existing.confidence + 0.15).min(0.9);
+                continue;
+            }
+            // Typed labels decide the kind; without any, the items are
+            // made a bulleted list and nothing is stripped from them.
+            let numbered = !matches!(
+                check::docx::typed_list_label(first.text.as_deref().unwrap_or("")),
+                None | Some((check::docx::TypedLabel::Bullet, _))
+            );
+            let items: Vec<&str> = run.iter().map(|m| m.1.id.as_str()).collect();
+            out.push(proposal(
+                first,
+                "list",
+                props(&[("items", json!(items.len())), ("kind", json!(if numbered { "number" } else { "bullet" }))]),
+                props(&[("list", Value::Null)]),
+                vec![evidence_of(run[0].2), Evidence::new("list.items", items.len().to_string(), 0.2)],
+                Provenance::Layout,
+                0.45,
+                persisted(),
+                vec![Operation::new(
+                    "make_list",
+                    Some(&first.id),
+                    Some(json!({"list": null})),
+                    json!({"items": items, "kind": if numbered { "number" } else { "bullet" }, "stripLabels": true}),
+                )],
+                true,
+            ));
+        }
+    }
+    notes.push(format!(
+        "{} layout region(s) from {} were read as evidence; {} added to or strengthened a suggestion. A region is a guess from a picture of the page: it never replaces what the file states.",
+        hints.regions.len(),
+        if hints.model.is_empty() { "the layout model" } else { hints.model.as_str() },
+        used
+    ));
 }
 
 fn native(node: &Node, role: &str, properties: Map<String, Value>, how: &str) -> Proposal {
@@ -235,7 +472,52 @@ fn docx(snap: &DocumentSnapshot, out: &mut Vec<Proposal>, notes: &mut Vec<String
             _ => {},
         }
     }
-    notes.push("Headings are proposed from a paragraph's own formatting against the body font; lists typed by hand are reported by the checker and have no native writer.".to_string());
+    // Lists typed by hand: runs of paragraphs with bullets or numbers of one kind.
+    let body = check::docx::body_paragraphs(snap);
+    for (start, end) in check::docx::typed_list_runs(&body) {
+        let first = body[start];
+        let items: Vec<&str> = body[start..end].iter().map(|p| p.id.as_str()).collect();
+        let numbered = !matches!(
+            check::docx::typed_list_label(first.text.as_deref().unwrap_or("")),
+            Some((check::docx::TypedLabel::Bullet, _))
+        );
+        let kind = if numbered { "number" } else { "bullet" };
+        out.push(proposal(
+            first,
+            "list",
+            props(&[("items", json!(items.len())), ("kind", json!(kind))]),
+            props(&[("list", Value::Null)]),
+            vec![
+                Evidence::new(
+                    "list.typedLabels",
+                    format!("{} consecutive paragraphs", items.len()),
+                    0.6,
+                ),
+                Evidence::new(
+                    "list.firstItem",
+                    first
+                        .text
+                        .clone()
+                        .unwrap_or_default()
+                        .chars()
+                        .take(60)
+                        .collect::<String>(),
+                    0.2,
+                ),
+            ],
+            Provenance::Heuristic,
+            (0.5 + 0.05 * items.len() as f32).min(0.8),
+            persisted(),
+            vec![Operation::new(
+                "make_list",
+                Some(&first.id),
+                Some(json!({"list": null})),
+                json!({"items": items, "kind": kind, "stripLabels": true}),
+            )],
+            true,
+        ));
+    }
+    notes.push("Headings are proposed from a paragraph's own formatting against the body font; lists typed by hand are proposed from their labels and written as native numbering.".to_string());
 }
 
 fn figure(node: &Node, out: &mut Vec<Proposal>) {

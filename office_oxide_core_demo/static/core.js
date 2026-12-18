@@ -106,6 +106,8 @@ export const state = {
   sourceMap: null,
   renderNote: null,
   supported: [],
+  layoutRegions: [],    // regions the layout model found, one entry per analysed view of the current revision
+  conversion: null,     // {sourceName, sourceBytes, report} when the upload was a legacy file
   tab: 'preview',
 };
 
@@ -236,6 +238,12 @@ export async function commitChangeSet(changeSetText) {
   return afterRevision(reply);
 }
 
+/** Hand a whole file saved by an editor to the coordinator as the next revision. `base` is the revision it was edited from. */
+export async function adoptBytes(bytes, base, label) {
+  const reply = await engine('adopt', { bytes: bytes.buffer, baseRevision: base.revision, basePackageHash: base.packageHash, label }, [bytes.buffer]);
+  return afterRevision(reply);
+}
+
 export async function undo() {
   try { return await afterRevision(await engine('undo')); } catch (e) { toast(`${e.code ?? 'Error'}: ${e.message}`, true); throw e; }
 }
@@ -255,7 +263,15 @@ export async function runCheck() {
 }
 
 export async function runProposals() {
-  const proposals = JSON.parse(await engine('proposals'));
+  // Regions the Layout Detection tab found on this revision go in as evidence.
+  const key = `${state.doc.documentId}@${state.doc.revision}`;
+  const views = (state.layoutRegions ?? []).filter((v) => v.key === key);
+  const hints = views.length ? {
+    schemaVersion: SCHEMA_VERSION, documentId: state.doc.documentId, revision: state.doc.revision, model: views[0].model ?? '',
+    regions: views.flatMap((v) => v.regions.map((r) => ({ label: r.label, score: r.score, nodeIds: r.nodeIds }))),
+  } : null;
+  const proposals = JSON.parse(await engine('proposals', { hints }));
+  proposals.layoutViews = views.map((v) => v.label);
   set({ proposals, reviews: new Map() });
   return proposals;
 }

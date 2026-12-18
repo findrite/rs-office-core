@@ -161,6 +161,11 @@ impl Session {
         autotag::propose(&self.snapshot)
     }
 
+    /// [`Session::proposals`] with layout regions as further evidence.
+    pub fn proposals_with_layout(&self, hints: &LayoutHints) -> ProposalSet {
+        autotag::propose_with_layout(&self.snapshot, Some(hints))
+    }
+
     /// Tie renderer fragments to nodes of the current revision.
     pub fn map_layout(&self, evidence: &LayoutEvidence) -> SourceMap {
         sourcemap::map(&self.snapshot, evidence)
@@ -390,6 +395,127 @@ impl Session {
             changed_parts: changed,
             invalidation,
         }
+    }
+
+    /// Take a whole file saved by an editor as the next revision.
+    ///
+    /// `bytes` must be a package of the same format, made from the revision
+    /// and package hash given: a file edited from an earlier state is
+    /// refused, since taking it would drop every change made since. The
+    /// package is validated and read before it replaces anything. Parts
+    /// whose bytes did not change are kept as they are; each part that
+    /// changed, appeared or disappeared is recorded, so the step can be
+    /// undone and redone like any other.
+    ///
+    /// Nothing checks what the editor did to the document: this is the way
+    /// in for edits that have no typed operation.
+    pub fn adopt(
+        &mut self,
+        bytes: &[u8],
+        base_revision: u64,
+        base_package_hash: &str,
+        label: Option<&str>,
+    ) -> Result<PatchResult> {
+        if base_revision != self.revision || base_package_hash != self.snapshot.package_hash {
+            return Err(A11yError::new(Code::RevisionStale, "the file was edited from an earlier state of the document; open the current revision in the editor and make the edit again").with_detail(json!({
+                "currentRevision": self.revision, "currentPackageHash": self.snapshot.package_hash,
+                "baseRevision": base_revision, "basePackageHash": base_package_hash,
+            })));
+        }
+        let incoming = Package::read(bytes)?;
+        if incoming.format()? != self.format {
+            return Err(A11yError::new(
+                Code::UnsupportedFormat,
+                "the edited file is not of the same format as the open document",
+            ));
+        }
+        incoming.validate()?;
+        let base = self.current.clone();
+        let mut next = self.current.clone();
+        let mut restores = Vec::new();
+        let names: Vec<String> = incoming.names().map(str::to_string).collect();
+        for name in &names {
+            let after = incoming.share(name);
+            let before = next.share(name);
+            if before.as_deref() == after.as_deref() {
+                continue;
+            }
+            if let Some(data) = &after {
+                next.restore(name, data.clone());
+            }
+            restores.push(Restore::Part {
+                part: name.clone(),
+                before,
+                after,
+            });
+        }
+        let gone: Vec<String> = next
+            .names()
+            .filter(|n| !incoming.has(n))
+            .map(str::to_string)
+            .collect();
+        for name in gone {
+            let before = next.share(&name);
+            next.remove(&name);
+            restores.push(Restore::Part {
+                part: name,
+                before,
+                after: None,
+            });
+        }
+        let op = Operation::new("editor_save", None, None, json!({}));
+        let mut result = OperationResult {
+            operation_id: op.operation_id.clone(),
+            kind: op.kind.clone(),
+            target_id: None,
+            status: "applied".to_string(),
+            code: None,
+            reason: None,
+            parts: restore_parts(&restores),
+            changes_rendering: true,
+            before: None,
+            observed: None,
+            verified: None,
+        };
+        if restores.is_empty() {
+            result.status = "not_committed".to_string();
+            result.reason = Some("the edited file is the same as the current revision".to_string());
+            return Ok(self.result(
+                &base,
+                false,
+                self.revision,
+                vec![result],
+                Invalidation::default(),
+            ));
+        }
+        next.validate()?;
+        let next_revision = self.revision + 1;
+        let snapshot = extract::snapshot(&next, &self.document_id, next_revision)?;
+        let parts = restore_parts(&restores);
+        self.seq += 1;
+        self.entries.push(Entry {
+            seq: self.seq,
+            revision: next_revision,
+            label: label.unwrap_or("Editor save").to_string(),
+            applied: true,
+            operations: vec![op],
+            parts: parts.clone(),
+            changes_rendering: true,
+            restores,
+        });
+        self.redo.clear();
+        self.current = next;
+        self.revision = next_revision;
+        self.snapshot = snapshot;
+        let invalidation = Invalidation {
+            layout: true,
+            snapshot: true,
+            findings: true,
+            proposals: true,
+            parts,
+            nodes: Vec::new(),
+        };
+        Ok(self.result(&base, true, next_revision - 1, vec![result], invalidation))
     }
 
     /// Apply a change set given as JSON, returning the result as JSON.

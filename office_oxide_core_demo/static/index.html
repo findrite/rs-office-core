@@ -233,6 +233,48 @@
   .reader-text .output { max-height:260px; font-family:inherit; font-size:13px; }
   .reader-text mark { background:rgba(245,158,11,0.4); color:inherit; }
 
+  .xt-out { max-height:68vh; white-space:pre-wrap; word-break:break-word; }
+  .xt-xml { white-space:pre; word-break:normal; }
+  .xt-frame { width:100%; height:68vh; border:1px solid var(--border); border-radius:6px; background:#fff; }
+  .xt-mono { font-family:'SF Mono','Fira Code',Consolas,monospace; font-size:11.5px; word-break:break-all; }
+  .xt-parts { max-height:64vh; overflow:auto; }
+  .xt-folder { padding:6px 10px 3px; font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.04em; border-top:1px solid var(--border); }
+  .xt-part { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:center; width:100%; padding:5px 10px 5px 18px; border:0; background:none; color:var(--text); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+  .xt-part:hover { background:rgba(99,102,241,0.08); }
+  .xt-part.active { background:rgba(99,102,241,0.18); }
+  .xt-part:focus-visible, .xt-link:focus-visible, .xt-rows tr:focus-visible { outline:2px solid #facc15; outline-offset:-2px; }
+  .xt-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+  .xt-link { border:0; background:none; padding:0; color:var(--accent-hover); font:inherit; cursor:pointer; text-align:left; word-break:break-all; }
+  .xt-link:hover { text-decoration:underline; }
+  .xt-table { width:100%; border-collapse:collapse; font-size:12px; }
+  .xt-table th { text-align:left; color:var(--text-dim); font-weight:500; padding:5px 8px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--surface); }
+  .xt-table td { padding:5px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .xt-table tr.diff td { color:var(--warn); }
+  .xt-rows tbody tr { cursor:pointer; }
+  .xt-rows tbody tr:hover { background:rgba(99,102,241,0.08); }
+  .xt-rows tbody tr.sel { background:rgba(99,102,241,0.18); }
+  .xt-scroll { max-height:74vh; overflow:auto; }
+  .xt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px; }
+  .xt-card { border:1px solid var(--border); border-radius:6px; background:var(--bg); overflow:hidden; display:flex; flex-direction:column; }
+  .xt-thumb { height:170px; display:flex; align-items:center; justify-content:center; padding:8px; text-align:center; font-size:12px;
+    background:repeating-conic-gradient(#e5e7eb 0% 25%, #fff 0% 50%) 50% / 16px 16px; }
+  .xt-thumb .ct-muted { background:var(--bg); padding:2px 6px; border-radius:4px; }
+  .xt-thumb img, .xt-imgbox img { max-width:100%; max-height:100%; object-fit:contain; }
+  .xt-imgbox { margin-top:10px; padding:10px; border:1px solid var(--border); border-radius:6px; text-align:center; background:repeating-conic-gradient(#e5e7eb 0% 25%, #fff 0% 50%) 50% / 16px 16px; }
+  .xt-imgbox img { max-height:60vh; }
+  .xt-cardbody { padding:10px; font-size:12px; display:flex; flex-direction:column; gap:5px; }
+  .xt-uses { list-style:none; display:flex; flex-direction:column; gap:4px; }
+
+  .ck-standards { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .ct-filters select { max-width:210px; }
+  .vs-pic { position:relative; display:inline-block; line-height:0; max-width:100%; border:1px solid var(--border); background:#fff; align-self:start; }
+  .vs-pic img { max-width:100%; display:block; }
+  .vs-box { position:absolute; border:2px solid; background:transparent; padding:0; cursor:pointer; }
+  .vs-box:hover, .vs-box:focus-visible { background:rgba(99,102,241,0.18); outline:none; }
+  .vs-tag { position:absolute; left:-2px; top:-15px; font:10px/14px system-ui,sans-serif; color:#fff; padding:0 4px; white-space:nowrap; border-radius:2px 2px 0 0; }
+  .vs-chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .edx-host { height:76vh; border:1px solid var(--border); border-radius:6px; overflow:hidden; background:#fff; }
+  .edx-frame { width:100%; height:100%; border:0; display:block; }
   .split-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   @media (max-width:1100px){ .split-2{ grid-template-columns:minmax(0,1fr); } }
   .at-badge { font-size:10.5px; padding:1px 6px; border-radius:10px; border:1px solid var(--border); color:var(--text-dim); white-space:nowrap; }
@@ -264,9 +306,9 @@
         <path d="M12 16V4m0 0L8 8m4-4l4 4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>
       </svg>
       <p>Drop a Word, PowerPoint or Excel file here or click to upload</p>
-      <p class="hint" id="uploadHint">.docx, .pptx or .xlsx · processed in this browser, never uploaded</p>
+      <p class="hint" id="uploadHint">.docx, .pptx or .xlsx · legacy .doc, .ppt or .xls is converted first · processed in this browser, never uploaded</p>
     </button>
-    <input type="file" id="fileInput" accept=".docx,.pptx,.xlsx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <input type="file" id="fileInput" accept=".docx,.pptx,.xlsx,.doc,.dot,.ppt,.pps,.pot,.xls,.xlt,application/msword,application/vnd.ms-excel,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
     <div class="doc-info" id="samples" hidden>
       <h3>Sample documents</h3>
       <div class="btn-row" id="sampleButtons" style="margin:0"></div>
@@ -301,9 +343,18 @@
   <main class="main-panel">
     <div class="tabs" id="tabs" role="tablist" aria-label="Workspace">
       <button class="tab active" role="tab" id="tabbtn-preview" data-tab="preview" aria-selected="true" aria-controls="tab-preview">Preview / Reader</button>
+      <button class="tab" role="tab" id="tabbtn-text" data-tab="text" aria-selected="false" aria-controls="tab-text" tabindex="-1">Text</button>
+      <button class="tab" role="tab" id="tabbtn-images" data-tab="images" aria-selected="false" aria-controls="tab-images" tabindex="-1">Images</button>
+      <button class="tab" role="tab" id="tabbtn-explorer" data-tab="explorer" aria-selected="false" aria-controls="tab-explorer" tabindex="-1">OOXML Explorer</button>
+      <button class="tab" role="tab" id="tabbtn-textcoord" data-tab="textcoord" aria-selected="false" aria-controls="tab-textcoord" tabindex="-1">Text Coordinate Extract</button>
+      <button class="tab" role="tab" id="tabbtn-pageimage" data-tab="pageimage" aria-selected="false" aria-controls="tab-pageimage" tabindex="-1">Page Image</button>
+      <button class="tab" role="tab" id="tabbtn-layout" data-tab="layout" aria-selected="false" aria-controls="tab-layout" tabindex="-1">Layout Detection</button>
+      <button class="tab" role="tab" id="tabbtn-ocr" data-tab="ocr" aria-selected="false" aria-controls="tab-ocr" tabindex="-1">OCR Detection</button>
+      <button class="tab" role="tab" id="tabbtn-conversion" data-tab="conversion" aria-selected="false" aria-controls="tab-conversion" tabindex="-1">Conversion</button>
       <button class="tab" role="tab" id="tabbtn-structure" data-tab="structure" aria-selected="false" aria-controls="tab-structure" tabindex="-1">Structure / Tagging</button>
       <button class="tab" role="tab" id="tabbtn-autotag" data-tab="autotag" aria-selected="false" aria-controls="tab-autotag" tabindex="-1">Auto tag</button>
       <button class="tab" role="tab" id="tabbtn-checker" data-tab="checker" aria-selected="false" aria-controls="tab-checker" tabindex="-1">Accessibility Checker</button>
+      <button class="tab" role="tab" id="tabbtn-editor" data-tab="editor" aria-selected="false" aria-controls="tab-editor" tabindex="-1">Editor</button>
       <button class="tab" role="tab" id="tabbtn-edit" data-tab="edit" aria-selected="false" aria-controls="tab-edit" tabindex="-1">Edit Text</button>
       <button class="tab" role="tab" id="tabbtn-json" data-tab="json" aria-selected="false" aria-controls="tab-json" tabindex="-1">JSON / Inspector</button>
       <button class="tab" role="tab" id="tabbtn-export" data-tab="export" aria-selected="false" aria-controls="tab-export" tabindex="-1">Export</button>
@@ -325,8 +376,198 @@
         <div class="viewer-slot"></div>
         <div class="reader-text">
           <h4 class="ct-h" id="readerHeading">Readable content of this view</h4>
+          <div class="btn-row" style="margin-bottom:8px">
+            <button class="btn small" id="raSpeak" type="button">Read aloud</button>
+            <button class="btn small" id="raStop" type="button" disabled>Stop</button>
+            <span id="raStatus" class="ct-muted" role="status" aria-live="polite"></span>
+          </div>
           <div class="output" id="readerText" tabindex="0" aria-labelledby="readerHeading"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-text" role="tabpanel" aria-labelledby="tabbtn-text">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <p>Upload a document to extract its text.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Text</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">office_oxide reader on the current revision · plain text, Markdown, HTML and the intermediate representation</span>
+        </div>
+        <div class="ct-toolbar">
+          <label class="sr-only" for="txKind">Output</label>
+          <select id="txKind"></select>
+          <label class="sr-only" for="txSection">Section</label>
+          <select id="txSection" disabled><option value="all">Whole document</option></select>
+          <button class="btn" id="txCopy" type="button">Copy</button>
+          <button class="btn" id="txDownload" type="button">Download</button>
+          <span id="txMeta" class="ct-muted" aria-live="polite"></span>
+        </div>
+        <div id="txOut"></div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-images" role="tabpanel" aria-labelledby="tabbtn-images">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <p>Upload a document to extract the pictures stored in it.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Images</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Picture parts of the package, as stored · where each is used · its alternative text</span>
+        </div>
+        <div id="imCount" class="ct-muted" style="margin-bottom:10px" aria-live="polite"></div>
+        <div class="xt-grid" id="imGrid"></div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-explorer" role="tabpanel" aria-labelledby="tabbtn-explorer">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/></svg>
+        <p>Upload a document to look inside its package: parts, XML, relationships and content types.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">OOXML Explorer</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">The package of the current revision, part by part · XML as it will be written · relationships both ways</span>
+        </div>
+        <div style="display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:start">
+          <div class="prep-list">
+            <div class="ct-filters">
+              <label class="sr-only" for="oxFilter">Filter parts</label>
+              <input id="oxFilter" type="search" placeholder="Filter by name or content type…" style="flex:1;min-width:120px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--text);font:inherit;font-size:12px">
+            </div>
+            <div id="oxCount" class="ct-muted" style="padding:6px 10px;font-size:12px"></div>
+            <div class="xt-parts" id="oxList" role="listbox" aria-label="Package parts"></div>
+          </div>
+          <div class="prep-detail" id="oxDetail"><div class="prep-detail-empty">Pick a part on the left.</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-textcoord" role="tabpanel" aria-labelledby="tabbtn-textcoord">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/></svg>
+        <p>Upload a document to see where its text and objects sit on the page, slide or sheet.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Text Coordinate Extract</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">BetterOffice layout fragments of the view on screen · mapped to native nodes by identity · move through the document in the viewer</span>
+        </div>
+        <div class="ct-toolbar">
+          <button class="btn" id="tcDownload" type="button">Download JSON for this view</button>
+          <span id="tcSummary" class="ct-muted" aria-live="polite"></span>
+        </div>
+        <div class="ct-grid">
+          <div class="prep-list xt-scroll">
+            <table class="xt-table xt-rows"><thead><tr><th>#</th><th>Fragment</th><th>Text</th><th>x, y · w×h</th><th>Native node</th></tr></thead><tbody id="tcBody"></tbody></table>
+          </div>
+          <div class="viewer-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-pageimage" role="tabpanel" aria-labelledby="tabbtn-pageimage">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <p>Upload a document to get its pages, slides or sheets as pictures.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Page Image</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">The view below drawn by BetterOffice as a PNG · made in this browser</span>
+        </div>
+        <div class="ct-toolbar">
+          <label for="piScale" class="ct-muted">Scale</label>
+          <select id="piScale"><option value="1">1× (96 dpi)</option><option value="2" selected>2× (192 dpi)</option><option value="3">3× (288 dpi)</option></select>
+          <button class="btn btn-primary" id="piRender" type="button">Render picture</button>
+          <span id="piMeta" class="ct-muted" aria-live="polite"></span>
+        </div>
+        <div id="piOut"></div>
+        <h4 class="ct-h">Choose what to analyse: the page, slide or sheet shown here</h4>
+        <div class="viewer-slot"></div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-layout" role="tabpanel" aria-labelledby="tabbtn-layout">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <p>Upload a document to find the regions of its pages: titles, text, lists, tables, figures.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Layout Detection</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Document layout model on a picture of the view · regions set against the native objects inside them · the picture goes to the service on this machine</span>
+        </div>
+        <div class="ct-toolbar">
+          <label for="ldThreshold" class="ct-muted">Score threshold</label>
+          <input id="ldThreshold" type="number" min="0.05" max="0.95" step="0.05" value="0.4" style="width:70px">
+          <button class="btn btn-primary" id="ldRun" type="button">Detect layout</button>
+          <span id="ldMeta" class="ct-muted" aria-live="polite"></span>
+        </div>
+        <div id="ldService"></div>
+        <div id="ldOut"></div>
+        <h4 class="ct-h">Choose what to analyse: the page, slide or sheet shown here</h4>
+        <div class="viewer-slot"></div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-ocr" role="tabpanel" aria-labelledby="tabbtn-ocr">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <p>Upload a document to find and read text inside its pictures.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">OCR Detection</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Text found and read in a picture of the document or in the rendered view · the picture goes to the service on this machine</span>
+        </div>
+        <div class="ct-toolbar">
+          <label class="sr-only" for="ocSource">Picture</label>
+          <select id="ocSource"><option value="view">The view on screen (rendered)</option></select>
+          <label class="sr-only" for="ocLevel">Granularity</label>
+          <select id="ocLevel"><option value="line" selected>Lines</option><option value="word">Words</option><option value="block">Blocks</option></select>
+          <button class="btn btn-primary" id="ocRun" type="button">Find text</button>
+          <span id="ocMeta" class="ct-muted" aria-live="polite"></span>
+        </div>
+        <div id="ocService"></div>
+        <div id="ocOut"></div>
+        <h4 class="ct-h">Choose what to analyse: the page, slide or sheet shown here</h4>
+        <div class="viewer-slot"></div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-conversion" role="tabpanel" aria-labelledby="tabbtn-conversion">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h13m0 0l-3-3m3 3l-3 3M20 17H7m0 0l3-3m-3 3l3 3"/></svg>
+        <p>Upload a legacy .doc, .xls or .ppt file to convert it to .docx, .xlsx or .pptx.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Conversion</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">Legacy .doc / .xls / .ppt → .docx / .xlsx / .pptx · office_oxide, in this browser</span>
+        </div>
+        <div class="prep-detail" id="cvOut"></div>
       </div>
     </section>
 
@@ -372,7 +613,7 @@
           <span class="prep-url" data-docline></span>
           <span class="spacer"></span>
           <span class="vt-chips" id="atChips" aria-live="polite"></span>
-          <span class="org-hint">Native evidence first, then styles, layout and rules of thumb · no model, no service · Analyze → Review → Apply (revision-safe)</span>
+          <span class="org-hint">Native evidence first, then styles, layout regions (when Layout Detection has run) and rules of thumb · Analyze → Review → Apply (revision-safe)</span>
         </div>
         <div class="ct-toolbar">
           <button class="btn btn-primary" id="atAnalyze" type="button">Analyze</button>
@@ -404,7 +645,7 @@
       </div>
       <div data-panel hidden>
         <div class="prep-statusbar">
-          <span class="prep-title">Accessibility Checker</span>
+          <span class="prep-title">Accessibility Checker · WCAG 2.2 · PDF/UA readiness</span>
           <span class="prep-url" data-docline></span>
           <span class="spacer"></span>
           <span class="ct-docind" id="ckProfile">—</span>
@@ -427,6 +668,8 @@
                 <select id="ckFilterOutcome"><option value="open">Open issues</option><option value="all">All outcomes</option><option value="fail">fail</option><option value="needs_review">needs review</option><option value="pass">pass</option><option value="not_evaluated">not evaluated</option></select>
                 <label class="sr-only" for="ckFilterRule">Rule</label>
                 <select id="ckFilterRule"><option value="all">All rules</option></select>
+                <label class="sr-only" for="ckFilterStandard">Standard</label>
+                <select id="ckFilterStandard"><option value="all">All standards</option></select>
                 <label><input id="ckFixable" type="checkbox"> fixable here</label>
                 <span class="spacer"></span><span id="ckCount" class="ct-muted"></span>
               </div>
@@ -436,6 +679,30 @@
           </div>
           <div class="viewer-slot"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-editor" role="tabpanel" aria-labelledby="tabbtn-editor">
+      <div class="empty-state" data-empty>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 7l4 4"/></svg>
+        <p>Upload a document to edit it with the BetterOffice editor.</p>
+      </div>
+      <div data-panel hidden>
+        <div class="prep-statusbar">
+          <span class="prep-title">Editor</span>
+          <span class="prep-url" data-docline></span>
+          <span class="spacer"></span>
+          <span class="org-hint">BetterOffice editor on the current revision · an applied save becomes a new revision: validated, read back, checked, undoable</span>
+        </div>
+        <div class="ct-toolbar">
+          <button class="btn btn-primary" id="edxApply" type="button" disabled>Apply to document</button>
+          <button class="btn" id="edxReload" type="button">Reload from current revision</button>
+          <button class="btn" id="edxUndo" type="button" disabled>Undo revision</button>
+          <button class="btn" id="edxRedo" type="button" disabled>Redo revision</button>
+          <span id="edxStatus" class="ct-muted" role="status" aria-live="polite"></span>
+        </div>
+        <div id="edxStale" class="ct-error" hidden><span id="edxStaleText"></span> <button class="btn small" id="edxStaleReload" type="button">Discard them and open the current revision</button></div>
+        <div id="edxHost" class="edx-host"></div>
       </div>
     </section>
 

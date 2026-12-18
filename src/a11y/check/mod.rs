@@ -14,12 +14,58 @@ use serde_json::{Value, json};
 use super::model::*;
 
 pub mod contrast;
-mod docx;
+pub(crate) mod docx;
+pub use docx::{TypedLabel, typed_list_label};
 mod pptx;
 mod xlsx;
 
 /// What a passing report does and does not establish.
-pub const CONFORMANCE_NOTE: &str = "not assessed: these rules cover part of what makes a document accessible. Passing them is not a claim of conformance to WCAG, EN 301 549 or any other standard, and nothing here was checked in Microsoft Office or with assistive technology.";
+pub const CONFORMANCE_NOTE: &str = "not assessed: these rules cover part of what makes a document accessible. Passing them is not a claim of conformance to WCAG, PDF/UA, EN 301 549 or any other standard, and nothing here was checked in Microsoft Office or with assistive technology. A PDF/UA reference names the requirement a PDF exported from this file would have to meet and that this property of the file feeds; the exported PDF itself is not checked here.";
+
+/// The name the reports use for ISO 14289-1.
+pub const PDFUA: &str = "PDF/UA-1 (ISO 14289-1)";
+
+/// What a rule bears on in PDF/UA-1, by the part of its id after the format:
+/// `(clause of ISO 14289-1, Matterhorn Protocol checkpoint, relation)`.
+///
+/// PDF/UA is a standard for PDF files, so no rule here tests it. An Office
+/// file is the source of an exported PDF's tags, and each entry names the
+/// requirement that export depends on this property for: `export` when the
+/// exported structure comes straight from it (a heading style becomes a
+/// heading tag), `impact` when it only bears on the requirement. A rule
+/// with no counterpart in PDF/UA has no entry.
+const PDFUA_MAP: &[(&str, &str, &str, &str)] = &[
+    ("object.alt-text", "7.3 Graphics", "13 Graphics", "export"),
+    ("heading.structure", "7.4 Headings", "14 Headings", "export"),
+    ("heading.visual-only", "7.4 Headings", "09 Appropriate Tags", "export"),
+    ("list.native", "7.6 Lists", "16 Lists", "export"),
+    ("table.header-row", "7.5 Tables", "15 Tables", "export"),
+    ("table.header-cells", "7.5 Tables", "15 Tables", "export"),
+    ("object.floating", "7.1 General", "09 Appropriate Tags", "impact"),
+    ("table.complexity", "7.5 Tables", "15 Tables", "impact"),
+    ("cells.merged", "7.5 Tables", "15 Tables", "impact"),
+    ("link.text", "7.18.5 Links", "28 Annotations", "export"),
+    ("metadata.title", "7.1 General", "06 Metadata, 07 Dictionary", "export"),
+    ("metadata.language", "7.2 Text", "11 Declared Natural Language", "export"),
+    ("text.language", "7.2 Text", "11 Declared Natural Language", "export"),
+    ("text.contrast", "7.1 General", "04 Colour and Contrast", "impact"),
+    ("cell.contrast", "7.1 General", "04 Colour and Contrast", "impact"),
+    ("slide.title", "7.4 Headings", "14 Headings", "export"),
+    ("slide.reading-order", "7.1 General", "09 Appropriate Tags", "export"),
+];
+
+/// The PDF/UA-1 reference of a rule, if it has one.
+pub fn pdfua_ref(rule_id: &str) -> Option<StandardRef> {
+    let key = rule_id.split_once('.').map_or(rule_id, |(_, rest)| rest);
+    PDFUA_MAP
+        .iter()
+        .find(|(id, ..)| *id == key)
+        .map(|(_, clause, checkpoint, relation)| StandardRef {
+            standard: PDFUA.to_string(),
+            clause: format!("{clause} · Matterhorn {checkpoint}"),
+            relation: (*relation).to_string(),
+        })
+}
 
 /// The definition of one rule.
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +95,7 @@ impl Rule {
                 clause: format!("{clause} {name}"),
                 relation: (*relation).to_string(),
             })
+            .chain(pdfua_ref(self.id))
             .collect()
     }
 }

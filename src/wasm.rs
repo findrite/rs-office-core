@@ -220,6 +220,22 @@ impl WasmDocument {
         self.inner.to_html()
     }
 
+    /// The document converted to `format` ("docx", "xlsx" or "pptx"), as the
+    /// bytes of the new file. A legacy `.doc`, `.xls` or `.ppt` becomes its
+    /// OOXML sibling this way. The conversion goes through the intermediate
+    /// representation: text, headings, lists, tables and pictures are
+    /// carried over; page layout and most formatting are not.
+    #[wasm_bindgen(js_name = "convertTo")]
+    pub fn convert_to(&self, format: &str) -> Result<Vec<u8>, JsValue> {
+        let fmt = DocumentFormat::from_extension(format)
+            .ok_or_else(|| JsValue::from_str(&format!("unsupported format: {format}")))?;
+        let mut buf = Cursor::new(Vec::new());
+        self.inner
+            .convert_to(fmt, &mut buf)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(buf.into_inner())
+    }
+
     /// Convert the document to a JSON IR representation.
     #[wasm_bindgen(js_name = "toIr")]
     pub fn to_ir(&self) -> Result<JsValue, JsValue> {
@@ -390,6 +406,14 @@ impl WasmA11ySession {
         a11y_json(&self.inner.proposals())
     }
 
+    /// Auto tag proposals with the regions a layout model found as further
+    /// evidence (`LayoutHints` JSON).
+    #[wasm_bindgen(js_name = proposalsWithLayoutJson)]
+    pub fn proposals_with_layout_json(&self, hints: &str) -> Result<String, JsError> {
+        let hints = a11y_arg("layout hints", hints)?;
+        Ok(a11y_json(&self.inner.proposals_with_layout(&hints)))
+    }
+
     /// Map renderer fragments to nodes of the current revision.
     #[wasm_bindgen(js_name = mapLayoutJson)]
     pub fn map_layout_json(&self, evidence: &str) -> Result<String, JsError> {
@@ -459,5 +483,55 @@ impl WasmA11ySession {
     #[wasm_bindgen(js_name = supportedOperationsJson)]
     pub fn supported_operations_json(&self) -> String {
         a11y_json(&crate::a11y::patch::supported_operations(self.inner.format()))
+    }
+
+    /// Take a whole file saved by an editor as the next revision. The file
+    /// must have been edited from `base_revision` and `base_package_hash`,
+    /// or it is refused. Returns a patch result.
+    #[wasm_bindgen(js_name = adoptJson)]
+    pub fn adopt_json(
+        &mut self,
+        data: &[u8],
+        base_revision: u32,
+        base_package_hash: &str,
+        label: Option<String>,
+    ) -> Result<String, JsError> {
+        self.inner
+            .adopt(data, u64::from(base_revision), base_package_hash, label.as_deref())
+            .map(|r| a11y_json(&r))
+            .map_err(a11y_err)
+    }
+
+    /// The bytes of one part of the current revision, exactly as they will
+    /// be written; `undefined` when the package has no such part.
+    #[wasm_bindgen(js_name = partBytes)]
+    pub fn part_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        self.inner.package().get(name).map(<[u8]>::to_vec)
+    }
+
+    /// Every relationship in the package of the current revision:
+    /// `[{source, id, type, target, resolved, external}]`. `source` is empty
+    /// for the package's own relationships; `resolved` is the part an
+    /// internal target names.
+    #[wasm_bindgen(js_name = relationshipsJson)]
+    pub fn relationships_json(&self) -> String {
+        use crate::a11y::package::{Package, rels_source};
+        let package = self.inner.package();
+        let mut out = Vec::new();
+        for name in package.names().filter(|n| n.ends_with(".rels")) {
+            let source = rels_source(name);
+            for rel in package.rels(&source) {
+                let resolved = (!rel.external).then(|| Package::resolve(&source, &rel.target));
+                out.push(serde_json::json!({
+                    "source": source,
+                    "id": rel.id,
+                    "type": rel.rel_type,
+                    "target": rel.target,
+                    "resolved": resolved,
+                    "external": rel.external,
+                }));
+            }
+        }
+        serde_json::Value::Array(out).to_string()
     }
 }

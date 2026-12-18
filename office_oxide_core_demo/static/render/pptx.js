@@ -94,6 +94,8 @@ export async function open(bytes, { onProgress } = {}) {
     label: (i) => `Slide ${i + 1}`,
     renderer: 'BetterOffice pptx (slide display list → Canvas 2D)',
     fonts: fontNotes,
+    // The faces this deck was laid out with, for the editor to lay it out the same way.
+    faces,
     locate: (n) => (n.context?.slide ?? null),
     text(index) {
       return this.fragments(index).fragments.filter((f) => f.text).map((f) => f.text).join('\n\n');

@@ -38,6 +38,8 @@ pub fn supported_operations(format: Format) -> &'static [&'static str] {
             "set_table_header_row",
             "set_hyperlink_tooltip",
             "set_text",
+            "make_list",
+            "set_text_color",
         ],
         Format::Pptx => &[
             "set_alt_text",
@@ -819,6 +821,53 @@ pub fn observe(op: &Operation, after: &DocumentSnapshot) -> Option<(Value, bool)
                 json!({"decorative": seen}),
                 Some(seen) == op.value.get("decorative").and_then(Value::as_bool),
             ))
+        },
+        "set_text_color" => {
+            let n = node?;
+            let want = op
+                .value
+                .get("color")
+                .and_then(Value::as_str)?
+                .trim_start_matches('#')
+                .to_ascii_uppercase();
+            let from = op
+                .value
+                .get("from")
+                .and_then(Value::as_str)
+                .map(|f| f.trim_start_matches('#').to_ascii_uppercase());
+            let colors: Vec<String> = n
+                .props
+                .get("textStyles")
+                .and_then(Value::as_array)
+                .map(|styles| {
+                    styles
+                        .iter()
+                        .filter_map(|s| s["color"].as_str())
+                        .map(str::to_ascii_uppercase)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let ok =
+                colors.contains(&want) && from.is_none_or(|f| f == want || !colors.contains(&f));
+            Some((json!({"colors": colors}), ok))
+        },
+        "make_list" => {
+            // Every item must read back as a native list item, all of one list.
+            let ids: Vec<&str> = op
+                .value
+                .get("items")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let lists: Vec<Option<[u32; 2]>> = ids
+                .iter()
+                .map(|id| after.node(id).and_then(|n| n.semantics.list))
+                .collect();
+            let same = lists.first().copied().flatten().is_some()
+                && lists
+                    .iter()
+                    .all(|l| l.map(|l| l[0]) == lists[0].map(|l| l[0]));
+            Some((json!({"list": node?.semantics.list, "items": lists.len()}), same))
         },
         "set_heading_level" => {
             let n = node?;

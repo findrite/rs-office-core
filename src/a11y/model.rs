@@ -364,7 +364,9 @@ pub struct StandardRef {
     pub standard: String,
     pub clause: String,
     /// `requirement` when the rule tests the clause, `impact` when it only
-    /// bears on it.
+    /// bears on it, `export` when the clause is one of a standard for
+    /// exported PDF files (PDF/UA) and the property the rule tests is what
+    /// an export builds the required structure from.
     pub relation: String,
 }
 
@@ -541,6 +543,36 @@ pub enum Provenance {
     Layout,
     /// A rule of thumb over text and formatting.
     Heuristic,
+}
+
+/// One region a layout model found in a picture of a page, slide or sheet,
+/// with the native nodes that sit inside it. Made by whoever rendered the
+/// picture and ran the model; the engine does neither.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutRegion {
+    /// The model's class for the region, for example `Title`, `Text`,
+    /// `List-item`, `Table`, `Picture`.
+    pub label: String,
+    /// The model's confidence, 0 to 1.
+    pub score: f32,
+    /// Native nodes at least half inside the region, in layout order.
+    #[serde(default)]
+    pub node_ids: Vec<String>,
+}
+
+/// Layout regions for one revision of a document, given to auto tag as
+/// evidence beside what the file states and how it is formatted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutHints {
+    pub schema_version: u32,
+    pub document_id: String,
+    pub revision: u64,
+    /// The model that produced the regions.
+    #[serde(default)]
+    pub model: String,
+    pub regions: Vec<LayoutRegion>,
 }
 
 /// Whether a person has looked at a proposal.

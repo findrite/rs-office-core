@@ -1112,9 +1112,61 @@ impl Document {
         })?;
         // The write runs under this document's limits as well as the read.
         let _scale = self.call_scope();
-        let ir = self.to_ir();
+        let ir = self.conversion_ir();
         create::create_from_ir(&ir, target_format, path)?;
         Ok(())
+    }
+
+    /// The intermediate representation a conversion writes from.
+    ///
+    /// A legacy `.ppt` slide with no title placeholder is given the section
+    /// title `Slide N` so that rendered output has something to head the
+    /// slide with. Written into a new file, that label would become a title
+    /// the original slide never had, ahead of its real text; it is dropped
+    /// here, so such a slide is written without a title. A title read from
+    /// the slide is always also a heading among its elements, which is how
+    /// the two are told apart.
+    fn conversion_ir(&self) -> DocumentIR {
+        let mut ir = self.to_ir();
+        if self.format() == DocumentFormat::Ppt {
+            for (index, section) in ir.sections.iter_mut().enumerate() {
+                let label = format!("Slide {}", index + 1);
+                let read_from_slide = section.elements.iter().any(|e| match e {
+                    ir::Element::Heading(h) => {
+                        let text: String = h
+                            .content
+                            .iter()
+                            .filter_map(|c| match c {
+                                ir::InlineContent::Text(span) => Some(span.text.as_str()),
+                                _ => None,
+                            })
+                            .collect();
+                        text.trim() == label
+                    },
+                    _ => false,
+                });
+                if section.title.as_deref() == Some(label.as_str()) && !read_from_slide {
+                    section.title = None;
+                }
+            }
+        }
+        ir
+    }
+
+    /// Convert the document to `format` (DOCX, XLSX or PPTX) and write it to
+    /// `writer`: [`Document::save_as`] for a destination that is not a file.
+    ///
+    /// The conversion goes through the intermediate representation, so what
+    /// the representation does not model (page layout, most formatting) is
+    /// not carried over.
+    pub fn convert_to<W: std::io::Write + Seek>(
+        &self,
+        format: DocumentFormat,
+        writer: W,
+    ) -> Result<()> {
+        let _scale = self.call_scope();
+        let ir = self.conversion_ir();
+        create::create_from_ir_to_writer(&ir, format, writer)
     }
 }
 

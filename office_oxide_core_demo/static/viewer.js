@@ -203,6 +203,7 @@ async function renderOnce({ keepScroll = false } = {}) {
     // The stage clamps a scroll position it cannot reach; lay out what it actually shows.
     view.scroll = { x: stage.scrollLeft / view.zoom, y: stage.scrollTop / view.zoom };
     view.rendered = { ...view.scroll };
+    view.viewportBox = { x: view.scroll.x, y: view.scroll.y, width: vw / view.zoom, height: vh / view.zoom };
     result = await r.renderViewport(view.index, canvas, view.zoom, { x: view.scroll.x, y: view.scroll.y, width: vw / view.zoom, height: vh / view.zoom });
   } else {
     const size = r.size(view.index);
@@ -561,6 +562,46 @@ function stepHit(step) {
 }
 
 /** The text of the current view in reading order, as the adapter laid it out. */
+/**
+ * A picture of the view on screen, drawn again on a canvas of its own at
+ * about `scale` picture pixels per layout unit (a CSS pixel at zoom 1).
+ * Returns the PNG with the scale it actually has, so that a box found in
+ * the picture can be set against the layout fragments: `x / scale`.
+ * A sheet is pictured as the part of it that is on screen.
+ */
+export async function capture(scale = 2) {
+  const r = view.renderer;
+  if (!r) throw new Error('no document is rendered');
+  const index = view.index;
+  const offscreen = document.createElement('canvas');
+  const dpr = window.devicePixelRatio || 1;
+  let width;
+  if (r.scrolling) {
+    const box = view.viewportBox ?? { x: 0, y: 0, width: 1000, height: 700 };
+    await r.renderViewport(index, offscreen, scale / dpr, box);
+    width = box.width;
+  } else {
+    await r.render(index, offscreen, scale / dpr);
+    width = r.size(index).width;
+  }
+  // The renderers draw on a transparent canvas and the page's white comes
+  // from the stylesheet. A picture for people and for models needs the
+  // paper in it, so the drawing is set on white.
+  const flat = document.createElement('canvas');
+  flat.width = offscreen.width;
+  flat.height = offscreen.height;
+  const context = flat.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, flat.width, flat.height);
+  context.drawImage(offscreen, 0, 0);
+  const blob = await new Promise((resolve, reject) => flat.toBlob((b) => (b ? resolve(b) : reject(new Error('the picture could not be encoded'))), 'image/png'));
+  return {
+    blob, width: offscreen.width, height: offscreen.height, scale: offscreen.width / width,
+    index, label: r.label(index), unit: r.unit, layoutRevision: view.layoutRevision,
+    fragments: view.frags.map((f) => ({ box: f.box ?? null, nodeId: f.nodeId ?? null, text: f.text ?? '' })),
+  };
+}
+
 export function viewText() {
   if (view.renderer?.text) return view.renderer.text(view.index);
   return view.frags.filter((f) => f.text).map((f) => f.text).join('\n');

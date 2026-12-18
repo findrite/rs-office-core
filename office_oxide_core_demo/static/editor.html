@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Editor</title>
+<link rel="icon" href="data:,">
+<!-- The server fills this in from the exports of the built BetterOffice packages. -->
+<script type="importmap">__IMPORT_MAP__</script>
+<link rel="stylesheet" href="editor/island.css">
+<style>
+  html, body { height: 100%; margin: 0; background: #fff; }
+  #editor-root, .editor-fill { height: 100%; }
+  #editor-wait { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 14px system-ui, sans-serif; color: #475569; }
+  #editor-root:not(:empty) + #editor-wait { display: none; }
+</style>
+</head>
+<body>
+<div id="editor-root"></div>
+<div id="editor-wait" role="status">Loading the editor…</div>
+<script type="module" src="editor/island.js"></script>
+</body>
+</html>

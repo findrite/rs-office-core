@@ -120,6 +120,8 @@ pub(super) fn apply(staged: &mut Staged, op: &Operation) -> Result<Applied> {
         "set_hyperlink_tooltip" => set_hyperlink_tooltip(staged, op),
         "set_language" => set_paragraph_language(staged, op),
         "set_text" => set_text(staged, op),
+        "make_list" => make_list(staged, op),
+        "set_text_color" => set_text_color(staged, op),
         _ => Err(unsupported(op, "no WordprocessingML writer")),
     }
 }
@@ -514,5 +516,360 @@ fn set_text(staged: &mut Staged, op: &Operation) -> Result<Applied> {
         changes_rendering: true,
         before: json!({"text": old_text}),
         note: None,
+    })
+}
+
+const NUMBERING_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
+const NUMBERING_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
+const NUMBERING_TEMPLATE: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:numbering>"#;
+
+/// The most paragraphs one `make_list` takes.
+const MAX_LIST_ITEMS: usize = 2000;
+
+/// Turn paragraphs that were typed as a list into a native one.
+///
+/// `value.items` are paragraph node ids in document order (the target is the
+/// first), `value.kind` is `bullet` or `number`. One numbering definition
+/// and one instance of it are added to the numbering part, which is created
+/// when the document has none, and every item is pointed at that instance
+/// (`w:numPr`, ECMA-376 Part 1 §17.3.1.19). With `value.stripLabels` the
+/// bullet or number typed at the start of each item is removed, so the item
+/// is not marked twice; an item whose label cannot be removed from plain
+/// text runs stops the operation.
+fn make_list(staged: &mut Staged, op: &Operation) -> Result<Applied> {
+    use crate::a11y::check::docx::{TypedLabel, typed_list_label};
+
+    let first = staged.target(op)?;
+    let kind = op
+        .value
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("bullet");
+    if !matches!(kind, "bullet" | "number") {
+        return Err(err(Code::InvalidArgument, "value.kind is 'bullet' or 'number'"));
+    }
+    let strip = op
+        .value
+        .get("stripLabels")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let ids: Vec<&str> = match op.value.get("items").and_then(Value::as_array) {
+        Some(items) => items.iter().filter_map(Value::as_str).collect(),
+        None => vec![first.id.as_str()],
+    };
+    if ids.is_empty() || ids.len() > MAX_LIST_ITEMS || ids[0] != first.id {
+        return Err(err(
+            Code::InvalidArgument,
+            format!("value.items lists 1 to {MAX_LIST_ITEMS} paragraphs, the target first"),
+        ));
+    }
+    let mut items: Vec<&Node> = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let node = staged
+            .snapshot
+            .node(id)
+            .ok_or_else(|| err(Code::TargetNotFound, format!("no node '{id}' in this revision")))?;
+        if node.kind != NodeKind::Paragraph || node.source.part != first.source.part {
+            return Err(unsupported(op, "a list is made of paragraphs of one part"));
+        }
+        if node.semantics.list.is_some() {
+            return Err(err(
+                Code::OperationBlocked,
+                format!("'{id}' is already a native list item"),
+            ));
+        }
+        if items.iter().any(|n| n.id == node.id) {
+            return Err(err(Code::InvalidArgument, format!("'{id}' is listed twice")));
+        }
+        items.push(node);
+    }
+    check_expected(op, &json!({"list": first.semantics.list}))?;
+
+    // How the list counts, from the label typed on the first item.
+    let first_label = typed_list_label(first.text.as_deref().unwrap_or("")).map(|(l, _)| l);
+    let (format, text, start) = match (kind, first_label) {
+        ("bullet", _) => ("bullet", "\u{2022}".to_string(), 1),
+        (_, Some(TypedLabel::LowerLetter { value, paren })) => {
+            ("lowerLetter", if paren { "%1)" } else { "%1." }.to_string(), value)
+        },
+        (_, Some(TypedLabel::UpperLetter { value, paren })) => {
+            ("upperLetter", if paren { "%1)" } else { "%1." }.to_string(), value)
+        },
+        (_, Some(TypedLabel::Decimal { value, paren })) => {
+            ("decimal", if paren { "%1)" } else { "%1." }.to_string(), value)
+        },
+        _ => ("decimal", "%1.".to_string(), 1),
+    };
+
+    let mut restores = Vec::new();
+    let main = first.source.part.clone();
+    let numbering = match staged
+        .package
+        .rels(&main)
+        .iter()
+        .find(|r| r.kind() == "numbering" && !r.external)
+    {
+        Some(rel) => Package::resolve(&main, &rel.target),
+        None => {
+            let part = match main.rfind('/') {
+                Some(slash) => format!("{}/numbering.xml", &main[..slash]),
+                None => "numbering.xml".to_string(),
+            };
+            let rels_name = Package::rels_name(&main);
+            let types = staged.package.share("[Content_Types].xml");
+            let rels = staged.package.share(&rels_name);
+            staged.package.add_part(
+                &part,
+                NUMBERING_TEMPLATE.as_bytes().to_vec(),
+                NUMBERING_TYPE,
+                &main,
+                Some(NUMBERING_REL),
+            )?;
+            restores.push(Restore::Part {
+                part: "[Content_Types].xml".to_string(),
+                before: types,
+                after: staged.package.share("[Content_Types].xml"),
+            });
+            restores.push(Restore::Part {
+                part: rels_name.clone(),
+                before: rels,
+                after: staged.package.share(&rels_name),
+            });
+            restores.push(Restore::Part {
+                part: part.clone(),
+                before: None,
+                after: staged.package.share(&part),
+            });
+            part
+        },
+    };
+
+    // New ids above every one in use.
+    let ndoc = staged.package.xml(&numbering)?;
+    let max_of = |local: &str, attr: &str| {
+        ndoc.children(ndoc.root())
+            .filter(|c| ndoc.is(*c, ns::W, local))
+            .filter_map(|c| ndoc.attr(c, ns::W, attr)?.parse::<u32>().ok())
+            .max()
+    };
+    let abstract_id = max_of("abstractNum", "abstractNumId").map_or(0, |m| m + 1);
+    let num_id = max_of("num", "numId").map_or(1, |m| m + 1);
+    drop(ndoc);
+    let restore = staged.edit_part(&numbering, |doc, edit| {
+        let p = w(edit, doc.root());
+        let definition = format!(
+            "<{p}abstractNum {p}abstractNumId=\"{abstract_id}\"><{p}multiLevelType {p}val=\"singleLevel\"/><{p}lvl {p}ilvl=\"0\"><{p}start {p}val=\"{start}\"/><{p}numFmt {p}val=\"{format}\"/><{p}lvlText {p}val=\"{}\"/><{p}lvlJc {p}val=\"left\"/><{p}pPr><{p}ind {p}left=\"720\" {p}hanging=\"360\"/></{p}pPr></{p}lvl></{p}abstractNum>",
+            escape_attr(&text)
+        );
+        let instance = format!(
+            "<{p}num {p}numId=\"{num_id}\"><{p}abstractNumId {p}val=\"{abstract_id}\"/></{p}num>"
+        );
+        // CT_Numbering: picture bullets, then every definition, then every
+        // instance, then numIdMacAtCleanup (§17.9.17).
+        let children: Vec<ElemId> = doc.children(doc.root()).collect();
+        let first_after_definitions = children
+            .iter()
+            .copied()
+            .find(|c| doc.is(*c, ns::W, "num") || doc.is(*c, ns::W, "numIdMacAtCleanup"));
+        match first_after_definitions {
+            Some(at) => edit.insert_before(at, &definition),
+            None => edit.append_child(doc.root(), &definition),
+        }
+        match children.iter().copied().find(|c| doc.is(*c, ns::W, "numIdMacAtCleanup")) {
+            Some(at) => edit.insert_before(at, &instance),
+            None => edit.append_child(doc.root(), &instance),
+        }
+        Ok(())
+    })?;
+    restores.extend(restore);
+
+    let (styles, _) = styles_of(staged)?;
+    for node in &items {
+        let restore = staged.edit_element(&node.source, |doc, para, edit| {
+            let px = w(edit, para);
+            let num_pr = format!(
+                "<{px}numPr><{px}ilvl {px}val=\"0\"/><{px}numId {px}val=\"{num_id}\"/></{px}numPr>"
+            );
+            match doc.child(para, ns::W, "pPr") {
+                Some(ppr) => {
+                    if doc.child(ppr, ns::W, "numPr").is_some() {
+                        return Err(err(
+                            Code::OperationBlocked,
+                            format!("'{}' already carries list numbering", node.id),
+                        ));
+                    }
+                    edit.insert_ordered(ppr, "numPr", PPR_ORDER, &num_pr);
+                },
+                None => edit.prepend_child(para, &format!("<{px}pPr>{num_pr}</{px}pPr>")),
+            }
+            if !strip {
+                return Ok(());
+            }
+            let content = inline(doc, &styles, para);
+            let Some((_, label_chars)) = typed_list_label(&content.text) else {
+                return Ok(());
+            };
+            if content.tracked {
+                return Err(err(
+                    Code::OperationBlocked,
+                    format!("'{}' holds tracked changes; accept or reject them before its typed label can be removed", node.id),
+                ));
+            }
+            let label: String = content.text.chars().take(label_chars).collect();
+            // A tab after the label is an element of its own, not text.
+            let typed = label.trim_end_matches('\t');
+            let tabs = label.len() - typed.len();
+            let pieces: Vec<Piece> = content
+                .pieces
+                .iter()
+                .map(|(elem, start, text)| Piece {
+                    elem: *elem,
+                    start: *start as usize,
+                    text: text.clone(),
+                })
+                .collect();
+            if typed.contains('\t') || typed.contains('\n') {
+                return Err(err(
+                    Code::OperationBlocked,
+                    format!("the typed label of '{}' is not plain text", node.id),
+                ));
+            }
+            // Everything after the typed part stays; only the label goes.
+            let rest: String = content.text.chars().skip(typed.chars().count()).collect();
+            rewrite_pieces(&content.text, &rest, &pieces, Some((ns::XML, "xml")), doc, edit)?;
+            // Remove the tab that followed the label: the first `w:tab`
+            // after the label's text and before any other text.
+            let mut label_left = typed.chars().count();
+            let mut tabs_left = tabs;
+            'runs: for run in own_runs(doc, para) {
+                for child in doc.children(run) {
+                    if tabs_left == 0 {
+                        break 'runs;
+                    }
+                    if doc.is(child, ns::W, "t") {
+                        let len = doc.text(child).chars().count();
+                        if len > label_left {
+                            break 'runs;
+                        }
+                        label_left -= len;
+                    } else if doc.is(child, ns::W, "tab") {
+                        if label_left > 0 {
+                            break 'runs;
+                        }
+                        edit.remove(child);
+                        tabs_left -= 1;
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        restores.push(restore);
+    }
+    Ok(Applied {
+        restores,
+        changes_rendering: true,
+        before: json!({"list": null}),
+        note: Some(format!(
+            "{} paragraph(s) now use one native {} list; the marker and its indent are drawn by the application",
+            items.len(),
+            if kind == "bullet" {
+                "bulleted"
+            } else {
+                "numbered"
+            }
+        )),
+    })
+}
+
+/// Give the text of a paragraph a colour (`w:color`, §17.3.2.6).
+///
+/// `value.color` is six hex digits. With `value.from`, only the runs that
+/// state that colour are changed, so other colours used in the paragraph
+/// stay; when no run states it, the colour comes from the paragraph or its
+/// style, and it is then written on every run that states none of its own.
+/// Without `value.from` every run is changed. A theme colour reference on a
+/// changed run is removed, since it would win over the value.
+fn set_text_color(staged: &mut Staged, op: &Operation) -> Result<Applied> {
+    let node = staged.target(op)?;
+    if node.kind != NodeKind::Paragraph {
+        return Err(unsupported(op, "a text colour is set on a paragraph's runs"));
+    }
+    let color = value_str(op, "color")?
+        .trim()
+        .trim_start_matches('#')
+        .to_ascii_uppercase();
+    if color.len() != 6 || !color.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(err(
+            Code::InvalidArgument,
+            "value.color is six hex digits, for example 1F4E79",
+        ));
+    }
+    let from = op
+        .value
+        .get("from")
+        .and_then(Value::as_str)
+        .map(|f| f.trim().trim_start_matches('#').to_ascii_uppercase())
+        .filter(|f| !f.is_empty());
+    let mut changed = 0usize;
+    let mut before_colors: Vec<Value> = Vec::new();
+    let restore = staged.edit_element(&node.source, |doc, para, edit| {
+        let runs = own_runs(doc, para);
+        let stated = |run: ElemId| {
+            doc.child(run, ns::W, "rPr")
+                .and_then(|rpr| doc.child(rpr, ns::W, "color"))
+                .and_then(|c| doc.attr(c, ns::W, "val"))
+                .map(|v| v.to_ascii_uppercase())
+        };
+        let any_states_from = from
+            .as_ref()
+            .is_some_and(|f| runs.iter().any(|r| stated(*r).as_ref() == Some(f)));
+        for run in runs {
+            let now = stated(run);
+            let take = match (&from, any_states_from) {
+                (None, _) => true,
+                (Some(f), true) => now.as_ref() == Some(f),
+                (Some(_), false) => now.is_none(),
+            };
+            if !take {
+                continue;
+            }
+            before_colors.push(json!(now));
+            changed += 1;
+            match doc.child(run, ns::W, "rPr") {
+                Some(rpr) => {
+                    set_val(doc, edit, rpr, "color", RPR_ORDER, &color);
+                    if let Some(c) = doc.child(rpr, ns::W, "color") {
+                        for attr in ["themeColor", "themeTint", "themeShade"] {
+                            if doc.attr(c, ns::W, attr).is_some() {
+                                edit.remove_attr(c, ns::W, attr);
+                            }
+                        }
+                    }
+                },
+                None => {
+                    let px = w(edit, run);
+                    edit.prepend_child(
+                        run,
+                        &format!("<{px}rPr><{px}color {px}val=\"{color}\"/></{px}rPr>"),
+                    );
+                },
+            }
+        }
+        if changed == 0 {
+            return Err(err(
+                Code::OperationBlocked,
+                "no run of the paragraph uses the colour to be replaced",
+            ));
+        }
+        Ok(())
+    })?;
+    Ok(Applied {
+        restores: vec![restore],
+        changes_rendering: true,
+        before: json!({"colors": before_colors}),
+        note: Some(format!("{changed} run(s) now state the colour {color}")),
     })
 }

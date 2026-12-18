@@ -1006,3 +1006,573 @@ fn bytes_that_are_not_a_supported_package_are_errors_with_a_code() {
             .any(|g| g.area == "unreadable-part")
     );
 }
+
+#[test]
+fn every_rule_names_its_wcag_criterion_and_its_pdfua_requirement_where_one_exists() {
+    use office_oxide::a11y::check::{PDFUA, pdfua_ref};
+
+    for (bytes, without_pdfua) in [
+        // Spacing made with empty paragraphs has no counterpart in PDF/UA.
+        (docx(true), &["docx.text.blank-paragraphs"][..]),
+        (pptx(), &[][..]),
+        // A sheet's name and an empty sheet have no counterpart in PDF/UA.
+        (xlsx(), &["xlsx.sheet.name", "xlsx.sheet.empty"][..]),
+    ] {
+        let report = Session::open(&bytes, None).unwrap().check();
+        assert!(!report.rules.is_empty());
+        for rule in &report.rules {
+            assert!(
+                rule.standards.iter().any(|s| s.standard == "WCAG 2.2"),
+                "{} names no WCAG 2.2 criterion",
+                rule.rule_id
+            );
+            let pdfua: Vec<_> = rule
+                .standards
+                .iter()
+                .filter(|s| s.standard == PDFUA)
+                .collect();
+            if without_pdfua.contains(&rule.rule_id.as_str()) {
+                assert!(pdfua.is_empty(), "{} should name no PDF/UA clause", rule.rule_id);
+            } else {
+                assert_eq!(pdfua.len(), 1, "{} should name one PDF/UA clause", rule.rule_id);
+                assert!(pdfua[0].clause.contains("Matterhorn"));
+                assert!(matches!(pdfua[0].relation.as_str(), "export" | "impact"));
+            }
+        }
+        // A finding carries the references of its rule.
+        for finding in &report.findings {
+            let rule = report
+                .rules
+                .iter()
+                .find(|r| r.rule_id == finding.rule_id)
+                .unwrap();
+            assert_eq!(finding.standards, rule.standards);
+        }
+    }
+    assert_eq!(
+        pdfua_ref("docx.object.alt-text").unwrap().clause,
+        "7.3 Graphics · Matterhorn 13 Graphics"
+    );
+    assert!(pdfua_ref("xlsx.sheet.name").is_none());
+}
+
+#[test]
+fn a_file_saved_by_an_editor_becomes_a_revision_that_can_be_undone() {
+    let original = docx(true);
+    let mut session = Session::open(&original, None).unwrap();
+    let hash0 = session.package_hash().to_string();
+
+    // The same bytes change nothing.
+    let same = session.adopt(&original, 0, &hash0, None).unwrap();
+    assert!(!same.committed);
+    assert_eq!(session.revision(), 0);
+
+    // An "editor" rewrites the body and adds a part of its own.
+    let mut package = Package::read(&original).unwrap();
+    let body = String::from_utf8(package.get("word/document.xml").unwrap().to_vec()).unwrap();
+    let first_text = body
+        .find("<w:t")
+        .map(|at| at + body[at..].find('>').unwrap() + 1)
+        .unwrap();
+    let edited = format!("{}Edited in the editor. {}", &body[..first_text], &body[first_text..]);
+    package
+        .set("word/document.xml", edited.into_bytes())
+        .unwrap();
+    let saved = package.write().unwrap();
+
+    let result = session
+        .adopt(&saved, 0, &hash0, Some("Editor save"))
+        .unwrap();
+    assert!(result.committed);
+    assert_eq!(session.revision(), 1);
+    assert_eq!(result.changed_parts, vec!["word/document.xml".to_string()]);
+    assert_eq!(result.operations[0].kind, "editor_save");
+    assert!(part(&session.bytes().unwrap(), "word/document.xml").contains("Edited in the editor."));
+    let state = session.state();
+    assert_eq!(state.ledger.len(), 1);
+    assert_eq!(state.ledger[0].label, "Editor save");
+
+    // A file edited from the first state is refused now.
+    let stale = session.adopt(&saved, 0, &hash0, None).unwrap_err();
+    assert_eq!(stale.code, Code::RevisionStale);
+
+    // A typed operation still works on top, and the save is undone after it is.
+    let hash1 = session.package_hash().to_string();
+    assert_ne!(hash1, hash0);
+    session.undo().unwrap();
+    assert!(
+        !part(&session.bytes().unwrap(), "word/document.xml").contains("Edited in the editor.")
+    );
+    session.redo().unwrap();
+    assert!(part(&session.bytes().unwrap(), "word/document.xml").contains("Edited in the editor."));
+}
+
+#[test]
+fn an_editor_file_of_another_format_or_a_broken_one_is_refused() {
+    let mut session = Session::open(&docx(true), None).unwrap();
+    let hash = session.package_hash().to_string();
+    assert_eq!(
+        session.adopt(&pptx(), 0, &hash, None).unwrap_err().code,
+        Code::UnsupportedFormat
+    );
+    assert_eq!(
+        session
+            .adopt(b"not a zip", 0, &hash, None)
+            .unwrap_err()
+            .code,
+        Code::InvalidPackage
+    );
+    assert_eq!(session.revision(), 0);
+}
+
+/// A document whose lists were typed by hand: two bullets, then three
+/// numbered items (one with its label split from its text and followed by a
+/// tab element), with ordinary paragraphs around them.
+fn docx_with_typed_lists() -> Vec<u8> {
+    let p = |runs: &str| format!("<w:p>{runs}</w:p>");
+    let t = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let body = [
+        p(&t("Shopping")),
+        p(&t("• Apples")),
+        p(&format!(r#"<w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">• </w:t></w:r>{}"#, t("Pears"))),
+        p(&t("Steps")),
+        p(&t("3. Open the file")),
+        p(r#"<w:r><w:t>4.</w:t><w:tab/><w:t>Check it</w:t></w:r>"#),
+        p(&t("5. Save it")),
+        p(&t("Done.")),
+    ]
+    .concat();
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+    );
+    zip(&[
+        (
+            "[Content_Types].xml",
+            format!(r#"{CT_HEAD}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).into_bytes(),
+        ),
+        ("_rels/.rels", rels(&[("rId1", "officeDocument", "word/document.xml")])),
+        ("word/document.xml", document.into_bytes()),
+    ])
+}
+
+#[test]
+fn a_typed_list_becomes_native_numbering_and_loses_its_typed_labels() {
+    let mut session = Session::open(&docx_with_typed_lists(), None).unwrap();
+    let report = session.check();
+    let findings: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.rule_id == "docx.list.native" && f.outcome == Outcome::NeedsReview)
+        .collect();
+    assert_eq!(findings.len(), 2, "one finding per typed list");
+    let ops: Vec<Operation> = findings
+        .iter()
+        .map(|f| f.fix.operations[0].clone())
+        .collect();
+    assert_eq!(ops[0].value["kind"], "bullet");
+    assert_eq!(ops[0].value["items"].as_array().unwrap().len(), 2);
+    assert_eq!(ops[1].value["kind"], "number");
+    assert_eq!(ops[1].value["items"].as_array().unwrap().len(), 3);
+
+    let result = apply(&mut session, ops);
+    assert!(result.committed, "{:?}", result.operations);
+    assert!(
+        result.operations.iter().all(|o| o.verified == Some(true)),
+        "{:?}",
+        result.operations
+    );
+    // The numbering part did not exist; it is added with its relationship and content type.
+    for part in [
+        "word/numbering.xml",
+        "word/_rels/document.xml.rels",
+        "[Content_Types].xml",
+        "word/document.xml",
+    ] {
+        assert!(result.changed_parts.iter().any(|p| p == part), "{part} should have changed");
+    }
+    let bytes = session.bytes().unwrap();
+    let numbering = part(&bytes, "word/numbering.xml");
+    assert!(numbering.contains(r#"<w:numFmt w:val="bullet"/>"#));
+    assert!(numbering.contains(r#"<w:numFmt w:val="decimal"/>"#));
+    // The numbered list starts where the typed one did.
+    assert!(numbering.contains(r#"<w:start w:val="3"/>"#));
+    // Definitions come before instances.
+    assert!(numbering.rfind("<w:abstractNum ").unwrap() < numbering.find("<w:num ").unwrap());
+    let document = part(&bytes, "word/document.xml");
+    assert_eq!(document.matches("<w:numPr>").count(), 5);
+    for gone in ["• ", "3. ", "4.", "5. ", "<w:tab/>"] {
+        assert!(!document.contains(gone), "the typed label {gone:?} should be gone: {document}");
+    }
+    for kept in [
+        "Apples",
+        "Pears",
+        "Open the file",
+        "Check it",
+        "Save it",
+        "Shopping",
+        "Done.",
+    ] {
+        assert!(document.contains(kept), "{kept} should be kept");
+    }
+    // numPr sits where the schema puts it: before jc.
+    let pears = document.find("Pears").unwrap();
+    let para_start = document[..pears].rfind("<w:p>").unwrap();
+    let para = &document[para_start..pears];
+    assert!(para.find("<w:numPr>").unwrap() < para.find("<w:jc ").unwrap());
+
+    // The file opens again, the items read back as two lists, and the rule passes.
+    let reopened = Session::open(&bytes, None).unwrap();
+    let lists: Vec<[u32; 2]> = reopened
+        .snapshot()
+        .nodes
+        .iter()
+        .filter_map(|n| n.semantics.list)
+        .collect();
+    assert_eq!(lists.len(), 5);
+    assert_eq!(
+        lists
+            .iter()
+            .map(|l| l[0])
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        2
+    );
+    assert!(
+        reopened
+            .check()
+            .findings
+            .iter()
+            .all(|f| !(f.rule_id == "docx.list.native" && f.outcome == Outcome::NeedsReview))
+    );
+
+    // Undo takes all of it away again, the added part included.
+    session.undo().unwrap();
+    let undone = session.bytes().unwrap();
+    assert!(
+        Package::read(&undone)
+            .unwrap()
+            .get("word/numbering.xml")
+            .is_none()
+    );
+    assert!(part(&undone, "word/document.xml").contains("• Apples"));
+}
+
+#[test]
+fn a_list_is_not_made_of_headings_tables_or_existing_list_items() {
+    let mut session = Session::open(&docx(true), None).unwrap();
+    let paragraphs = ids(&session, NodeKind::Paragraph);
+    let tables = ids(&session, NodeKind::Table);
+    let refused = apply(
+        &mut session,
+        vec![op(
+            "make_list",
+            Some(&paragraphs[0]),
+            json!({"items": [paragraphs[0], tables[0]], "kind": "bullet"}),
+        )],
+    );
+    assert!(!refused.committed);
+    let twice = apply(
+        &mut session,
+        vec![op(
+            "make_list",
+            Some(&paragraphs[0]),
+            json!({"items": [paragraphs[0], paragraphs[0]], "kind": "bullet"}),
+        )],
+    );
+    assert!(!twice.committed);
+    let bad_kind = apply(
+        &mut session,
+        vec![op(
+            "make_list",
+            Some(&paragraphs[0]),
+            json!({"items": [paragraphs[0]], "kind": "roman"}),
+        )],
+    );
+    assert!(!bad_kind.committed);
+    assert_eq!(session.revision(), 0);
+}
+
+#[test]
+fn layout_regions_strengthen_and_add_suggestions_but_never_for_another_revision() {
+    use office_oxide::a11y::{LayoutHints, LayoutRegion};
+
+    let session = Session::open(&docx_with_typed_lists(), None).unwrap();
+    let paragraphs = ids(&session, NodeKind::Paragraph);
+    let plain = session.proposals();
+    let typed: Vec<_> = plain
+        .proposals
+        .iter()
+        .filter(|p| p.role == "list")
+        .collect();
+    assert_eq!(typed.len(), 2);
+    assert_eq!(typed[0].operations[0].kind, "make_list");
+    let before = typed[0].confidence;
+    assert!(!plain.proposals.iter().any(|p| p.role == "heading"));
+
+    let region = |label: &str, nodes: &[&str]| LayoutRegion {
+        label: label.to_string(),
+        score: 0.9,
+        node_ids: nodes.iter().map(|s| s.to_string()).collect(),
+    };
+    let hints = LayoutHints {
+        schema_version: SCHEMA_VERSION,
+        document_id: session.document_id().to_string(),
+        revision: 0,
+        model: "test-layout".to_string(),
+        regions: vec![
+            region("Title", &[&paragraphs[0]]),
+            region("List-item", &[&paragraphs[1]]),
+            region("List-item", &[&paragraphs[2]]),
+            // Several paragraphs in one "title" region are not a heading.
+            region("Section-header", &[&paragraphs[3], &paragraphs[4]]),
+            region("Table", &[&paragraphs[7]]),
+        ],
+    };
+    let fused = session.proposals_with_layout(&hints);
+    let heading = fused
+        .proposals
+        .iter()
+        .find(|p| p.role == "heading")
+        .expect("the title region suggests a heading");
+    assert_eq!(heading.target, paragraphs[0]);
+    assert_eq!(heading.operations[0].kind, "set_heading_level");
+    assert_eq!(
+        fused
+            .proposals
+            .iter()
+            .filter(|p| p.role == "heading")
+            .count(),
+        1
+    );
+    let list = fused
+        .proposals
+        .iter()
+        .find(|p| p.id == typed[0].id)
+        .unwrap();
+    assert!(list.confidence > before);
+    assert!(list.evidence.iter().any(|e| e.rule == "layout.region"));
+    assert_eq!(
+        fused.proposals.iter().filter(|p| p.role == "list").count(),
+        2,
+        "the regions agree with a list already suggested; none is added"
+    );
+    let table = fused.proposals.iter().find(|p| p.role == "table").unwrap();
+    assert!(!table.persistence.supported && table.operations.is_empty());
+
+    let stale = session.proposals_with_layout(&LayoutHints {
+        revision: 7,
+        ..hints
+    });
+    assert_eq!(stale.proposals.len(), plain.proposals.len());
+    assert!(stale.notes.iter().any(|n| n.contains("not used")));
+}
+
+#[test]
+fn typed_labels_are_read_with_their_kind_start_and_length() {
+    use office_oxide::a11y::check::TypedLabel::*;
+    use office_oxide::a11y::check::typed_list_label;
+    assert_eq!(typed_list_label("• one"), Some((Bullet, 2)));
+    assert_eq!(typed_list_label("  -  two"), Some((Bullet, 5)));
+    assert_eq!(
+        typed_list_label("12) twelve"),
+        Some((
+            Decimal {
+                value: 12,
+                paren: true
+            },
+            4
+        ))
+    );
+    assert_eq!(
+        typed_list_label("b. second"),
+        Some((
+            LowerLetter {
+                value: 2,
+                paren: false
+            },
+            3
+        ))
+    );
+    assert_eq!(
+        typed_list_label("C)\tthird"),
+        Some((
+            UpperLetter {
+                value: 3,
+                paren: true
+            },
+            3
+        ))
+    );
+    for not_a_label in [
+        "",
+        "Budget",
+        "1999 was a year",
+        "e.g. this",
+        "-dash",
+        "1.5 metres",
+        "ab. no",
+    ] {
+        assert_eq!(typed_list_label(not_a_label), None, "{not_a_label:?}");
+    }
+}
+
+#[test]
+fn empty_paragraphs_floating_objects_and_blank_header_cells_are_reported() {
+    let p = |inner: &str| format!("<w:p>{inner}</w:p>");
+    let text = |t: &str| format!("<w:r><w:t>{t}</w:t></w:r>");
+    let floating = r#"<w:r><w:drawing><wp:anchor><wp:docPr id="9" name="Floater"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:embed="rId2"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#;
+    let cell = |t: &str| {
+        format!("<w:tc>{}</w:tc>", p(&if t.is_empty() { String::new() } else { text(t) }))
+    };
+    let table = format!(
+        r#"<w:tbl><w:tr><w:trPr><w:tblHeader/></w:trPr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell("Name"),
+        cell(""),
+        cell("A"),
+        cell("1")
+    );
+    let body = [
+        p(&text("Start")),
+        p(""),
+        p(""),
+        p(""),
+        p(&text("After the gap")),
+        p(floating),
+        table,
+    ]
+    .concat();
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="{OFFICE_REL}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+    );
+    let bytes = zip(&[
+        (
+            "[Content_Types].xml",
+            format!(r#"{CT_HEAD}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).into_bytes(),
+        ),
+        ("_rels/.rels", rels(&[("rId1", "officeDocument", "word/document.xml")])),
+        ("word/document.xml", document.into_bytes()),
+        ("word/_rels/document.xml.rels", rels(&[("rId2", "image", "media/image1.png")])),
+        ("word/media/image1.png", PNG.to_vec()),
+    ]);
+    let report = Session::open(&bytes, None).unwrap().check();
+    let of = |rule: &str| {
+        report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == rule && f.outcome != Outcome::Pass)
+            .collect::<Vec<_>>()
+    };
+    let blank = of("docx.text.blank-paragraphs");
+    assert_eq!(blank.len(), 1);
+    assert!(blank[0].title.starts_with("3 empty"));
+    assert_eq!(of("docx.object.floating").len(), 1);
+    let cells = of("docx.table.header-cells");
+    assert_eq!(cells.len(), 1);
+    assert_eq!(cells[0].outcome, Outcome::Fail);
+    assert!(cells[0].title.starts_with("1 of 2"));
+
+    // The document used elsewhere has none of the three.
+    let clean = Session::open(&docx(true), None).unwrap().check();
+    for rule in [
+        "docx.text.blank-paragraphs",
+        "docx.object.floating",
+        "docx.table.header-cells",
+    ] {
+        assert!(
+            clean
+                .findings
+                .iter()
+                .all(|f| f.rule_id != rule || f.outcome == Outcome::Pass),
+            "{rule}"
+        );
+    }
+}
+
+#[test]
+fn a_low_contrast_colour_is_replaced_on_the_runs_that_use_it_and_the_rule_then_passes() {
+    let run = |color: &str, text: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:color w:val="{color}" w:themeColor="accent1"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#
+        )
+    };
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run("BBBBBB", "Pale grey "),
+        run("C00000", "dark red "),
+        run("bbbbbb", "pale again")
+    );
+    let document = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}<w:sectPr/></w:body></w:document>"#
+    );
+    let bytes = zip(&[
+        (
+            "[Content_Types].xml",
+            format!(r#"{CT_HEAD}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#).into_bytes(),
+        ),
+        ("_rels/.rels", rels(&[("rId1", "officeDocument", "word/document.xml")])),
+        ("word/document.xml", document.into_bytes()),
+    ]);
+    let mut session = Session::open(&bytes, None).unwrap();
+    let report = session.check();
+    let finding = report
+        .findings
+        .iter()
+        .find(|f| f.rule_id == "docx.text.contrast" && f.outcome == Outcome::Fail)
+        .expect("pale grey on white fails");
+    let fix = finding.fix.operations[0].clone();
+    assert_eq!(fix.kind, "set_text_color");
+    assert_eq!(fix.value["from"], "BBBBBB");
+    let suggested = fix.value["color"].as_str().unwrap().to_string();
+    assert_ne!(suggested, "000000", "the nearest passing colour, not black");
+
+    let result = apply(&mut session, vec![fix]);
+    assert!(result.committed, "{:?}", result.operations);
+    assert_eq!(result.operations[0].verified, Some(true));
+    let document = part(&session.bytes().unwrap(), "word/document.xml");
+    assert_eq!(
+        document.matches(&format!(r#"w:val="{suggested}""#)).count(),
+        2,
+        "both pale runs: {document}"
+    );
+    assert!(
+        document.contains(r#"<w:color w:val="C00000" w:themeColor="accent1"/>"#),
+        "the other colour is untouched"
+    );
+    assert_eq!(
+        document.matches("themeColor").count(),
+        1,
+        "the theme reference is gone from the changed runs"
+    );
+    let after = session.verify_against(&report);
+    assert!(
+        after
+            .findings
+            .iter()
+            .all(|f| !(f.rule_id == "docx.text.contrast" && f.outcome == Outcome::Fail))
+    );
+
+    // A colour that is not a colour, or one no run uses, changes nothing.
+    let paragraph = ids(&session, NodeKind::Paragraph)[0].clone();
+    assert!(
+        !apply(
+            &mut session,
+            vec![op(
+                "set_text_color",
+                Some(&paragraph),
+                json!({"color": "blue"})
+            )]
+        )
+        .committed
+    );
+    assert!(
+        !apply(
+            &mut session,
+            vec![op(
+                "set_text_color",
+                Some(&paragraph),
+                json!({"color": "112233", "from": "ABCDEF"})
+            )]
+        )
+        .committed
+    );
+}

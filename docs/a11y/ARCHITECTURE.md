@@ -154,6 +154,13 @@ changes (`Operation`) and verified state (`OperationResult.observed`,
 | `set_reading_order` | unsupported | reorder of top-level shape-tree children, refused when it would restack overlapping shapes unless allowed | unsupported |
 | `rename_sheet` | — | — | name plus every reference in formulas, defined names, charts, link locations and pivot sources |
 | `set_text` | plain runs of one paragraph | runs of one shape; fills an empty placeholder | literal cells; formula cells refused |
+| `make_list` | consecutive paragraphs become one native list: a numbering definition and instance are added (the numbering part is created when absent), each item gets `w:numPr`, and the bullet or number typed at its start is removed | unsupported | unsupported |
+| `set_text_color` | `w:color` on the runs of a paragraph that state the colour being replaced, or on the runs that state none when it is inherited | unsupported | unsupported |
+
+A whole file saved by an editor is not an operation: `Session::adopt` takes it
+as the next revision when it was edited from the current one, after the same
+validation and read-back, and records every part that changed, appeared or
+disappeared so that the step can be undone.
 
 Each applied operation records, per element or part it changed, the text
 before and after (`patch::Restore`). Undo restores the earlier text only when
@@ -167,28 +174,58 @@ later change touched the same part.
 
 | Format | Rules |
 | --- | --- |
-| DOCX | alt text; heading structure; visually formatted headings (review); typed lists (review, no writer); table header row; table complexity (review); link text; title; language; text contrast |
+| DOCX | alt text; heading structure; visually formatted headings (review); typed lists (review; fixed with `make_list`); empty paragraphs used for spacing (review); floating objects (review); header cells without text; table header row; table complexity (review); link text; title; language; text contrast |
 | PPTX | slide title; alt text; reading order (review, with stacking conflicts); table header row; table complexity (review); link text; title; text language; text contrast |
 | XLSX | sheet names; empty sheets (review); tables and header rows; merged cells (review, never unmerged); alt text; hyperlinks; title; cell contrast |
+
+Every rule names the WCAG 2.2 success criterion it tests or bears on. Where
+PDF/UA-1 (ISO 14289-1) has a counterpart, the rule also names that clause and
+its Matterhorn Protocol checkpoint (`check::pdfua_ref`, table `PDFUA_MAP`).
+PDF/UA is a standard for PDF files, so this is a readiness mapping and not a
+PDF/UA check: the relation is `export` when a PDF exported from the file
+builds the required structure from the property the rule tests (a heading
+style becomes a heading tag, alternative text becomes `Alt`), and `impact`
+when the property only bears on the clause. Sheet names and empty sheets have
+no counterpart. No PDF is produced or checked.
 
 Every rule reports what it could not judge in `RuleCoverage.limitation`, and a
 target it could not evaluate is `not_evaluated`, not a pass. A finding is
 marked `verified_fixed` only when a commit was made, the package was read
 again and the rule passed on the same target.
 
+## Layout regions as evidence
+
+`autotag::propose_with_layout` takes `LayoutHints`: the regions a layout
+model found in pictures of the document, each with the native nodes inside
+it. The engine neither renders nor runs a model; the demo does both (the
+browser draws the view, `office_oxide_core_demo/ml` runs rs_pdf_core's
+detector) and maps a region to nodes through the same layout fragments the
+viewer uses. A region that agrees with a suggestion adds its evidence and
+raises the confidence; a region over unmarked content adds a suggestion
+whose only evidence is the layout; a region never overrides what the file
+states, and hints made for another revision are refused in a note.
+
 ## PDF demo tabs and what became of them
 
 | `rs_pdf_core_demo` tab | Here |
 | --- | --- |
-| Text, Img Preview | adapted → Preview / Reader |
+| Preview / Reader (first tab in both demos) | Preview / Reader |
+| Text | Text: office_oxide's reader on the current revision (`static/extract.js`, worker method `extract`) |
+| Img RS, Img Preview | Images: the picture parts as stored. Page Image: the view drawn by BetterOffice in the browser as a PNG |
+| Layout Detection | Layout Detection: the same model, on that picture, through `office_oxide_core_demo/ml` |
+| OCR Detection | OCR Detection: on the rendered view or on one stored picture; offers the text read as the picture's alternative text |
+| Read Aloud & Export | Read aloud in Preview / Reader with the browser's speech synthesis; no audio export |
+| Tagged PDF to HTML | Text → HTML (standalone file): the reader's HTML with a language and a title |
+| Organise pages | The Editor tab: BetterOffice's editors add, delete and reorder slides and sheets |
+| Text Coordinate Extract | Text Coordinate Extract: layout evidence and source map of the view on screen |
+| Conversion | Conversion: legacy `.doc`/`.xls`/`.ppt` to OOXML through the intermediate representation (`Document::convert_to`) |
+| (none) | OOXML Explorer: parts, XML and relationships (`WasmA11ySession.partBytes`, `relationshipsJson`) |
 | View Tagged Content | adapted → Structure / Tagging |
 | Auto tag | adapted → Auto tag |
-| Color Contrast Analyser & Fixer | reused as a pattern (toolbar, filters, findings list, detail, undo/redo, verification) → Accessibility Checker; contrast is one rule, with no colour writer |
+| Color Contrast Analyser & Fixer | reused as a pattern (toolbar, filters, findings list, detail, undo/redo, verification) → Accessibility Checker; contrast is one rule; Word has a colour writer (`set_text_color`) that suggests the nearest passing colour, PowerPoint and Excel have none |
 | Remediate, PDF Tagging Engine, PREP Tagging Engine | adapted → typed operations in Structure, Checker and JSON / Inspector (import a change set) |
-| Conversion | adapted → Export (same format only) |
-| Text Coordinate Extract | adapted → box selection and the layout evidence and source map in JSON / Inspector |
 | Font Analyser & Fixer | inapplicable as a fixer; font substitutions are reported in the sidebar and viewer |
-| Organise pages, Img RS, Layout Detection, OCR Detection, Tagged PDF to HTML, Read Aloud & Export, Text Spacing Fix | inapplicable to native Office packages, or out of scope |
+| Text Spacing Fix | inapplicable: Office text carries its own spaces |
 
 From `rs-pdf-core` the following were carried over as ideas, not code: the
 finding vocabulary (severity, fixability with reasons), detect/apply
