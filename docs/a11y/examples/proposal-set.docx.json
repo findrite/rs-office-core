@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "engineVersion": "office-a11y/1.0",
+  "documentId": "doc-284a68b26a32792c",
+  "format": "docx",
+  "revision": 0,
+  "packageHash": "b33ea1c858166d7f100e714dec958cc4f50c027ae6680a56dfa0404f6390cda5",
+  "analysisId": "1e8e60785c8e5aa47bac328358eac28c",
+  "proposals": [
+    {
+      "id": "title@word/document.xml#p0",
+      "target": "word/document.xml#p0",
+      "role": "title",
+      "evidence": [
+        {
+          "rule": "native",
+          "value": "Title style",
+          "weight": 1.0
+        }
+      ],
+      "provenance": "native",
+      "confidence": 1.0,
+      "reviewState": "proposed",
+      "persistence": {
+        "supported": true
+      }
+    },
+    {
+      "id": "heading@word/document.xml#p1",
+      "target": "word/document.xml#p1",
+      "role": "heading",
+      "properties": {
+        "level": 3
+      },
+      "current": {
+        "level": null
+      },
+      "evidence": [
+        {
+          "rule": "format.fontSizePt",
+          "value": "15",
+          "weight": 0.5
+        },
+        {
+          "rule": "format.bodyFontSizePt",
+          "value": "11",
+          "weight": 0.2
+        },
+        {
+          "rule": "text.length",
+          "value": "76",
+          "weight": 0.2
+        }
+      ],
+      "provenance": "heuristic",
+      "confidence": 0.62,
+      "reviewState": "proposed",
+      "persistence": {
+        "supported": true
+      },
+      "operations": [
+        {
+          "operationId": "set_heading_level:word/document.xml#p1",
+          "kind": "set_heading_level",
+          "targetId": "word/document.xml#p1",
+          "expected": {
+            "level": null
+          },
+          "value": {
+            "level": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "tableHeaderRow@word/document.xml#tbl0",
+      "target": "word/document.xml#tbl0",
+      "role": "tableHeaderRow",
+      "properties": {
+        "header": true
+      },
+      "current": {
+        "header": false
+      },
+      "evidence": [
+        {
+          "rule": "table.rows",
+          "value": "5",
+          "weight": 0.2
+        },
+        {
+          "rule": "style.tblLook.firstRow",
+          "value": "true",
+          "weight": 0.4
+        },
+        {
+          "rule": "format.firstRowBold",
+          "value": "true",
+          "weight": 0.3
+        }
+      ],
+      "provenance": "style",
+      "confidence": 0.75,
+      "reviewState": "proposed",
+      "persistence": {
+        "supported": true
+      },
+      "operations": [
+        {
+          "operationId": "set_table_header_row:word/document.xml#tbl0",
+          "kind": "set_table_header_row",
+          "targetId": "word/document.xml#tbl0",
+          "expected": {
+            "header": false
+          },
+          "value": {
+            "header": true
+          }
+        }
+      ],
+      "changesRendering": true
+    }
+  ],
+  "notes": [
+    "Headings are proposed from a paragraph's own formatting against the body font; lists typed by hand are reported by the checker and have no native writer."
+  ],
+  "_note": "Excerpt: 3 of 15 proposals (betteroffice-demo.docx)."
+}

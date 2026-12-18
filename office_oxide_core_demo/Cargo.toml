@@ -1,0 +1,24 @@
+[package]
+name = "office_oxide_core_demo"
+version = "0.1.0"
+edition = "2024"
+description = "Office accessibility workspace demo: BetterOffice rendering with office_oxide structure, checks and native patching"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "office-oxide-core-demo"
+path = "src/main.rs"
+
+[dependencies]
+# Documents are processed in the browser. The server hands out files (the
+# page, the office_oxide WASM package, BetterOffice's built packages) and
+# passes pictures of rendered pages on to the optional layout and OCR
+# service in `ml/`. The native half of the workflow is `examples/rust/a11y.rs`.
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
+serde_json = "1"
+# Client for the optional layout and OCR service (`ml/`), reached on
+# localhost over plain HTTP: no TLS backend is pulled in.
+reqwest = { version = "0.12", default-features = false }

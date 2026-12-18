@@ -1,0 +1,243 @@
+{
+  "schemaVersion": 1,
+  "engineVersion": "office-a11y/1.0",
+  "profile": "pptx-a11y/1",
+  "documentId": "doc-bfdcad9f47c9b614",
+  "format": "pptx",
+  "revision": 0,
+  "packageHash": "e59f893331d1e6d3a8dc60dd7f14cbd5bfe976be35e5ee0017b8211224c9301b",
+  "rules": [
+    {
+      "ruleId": "pptx.object.alt-text",
+      "ruleVersion": 1,
+      "title": "Pictures, charts and graphics have alternative text",
+      "description": "Every picture, chart, graphic and group has a description, or is marked decorative.",
+      "standards": [
+        {
+          "standard": "WCAG 2.2",
+          "clause": "1.1.1 Non-text Content",
+          "relation": "requirement"
+        }
+      ],
+      "status": "partially_evaluated",
+      "limitation": "Whether a description is accurate is not judged. Shapes inside a group are covered by the group's description.",
+      "targets": 21,
+      "pass": 1,
+      "fail": 20,
+      "needsReview": 0,
+      "unsupported": 0,
+      "fixOperations": [
+        "set_alt_text",
+        "set_decorative"
+      ]
+    },
+    {
+      "ruleId": "pptx.slide.reading-order",
+      "ruleVersion": 1,
+      "title": "Objects are read in a sensible order",
+      "description": "The order of the slide's shape tree, which is the order a screen reader follows, is compared with the order of the objects on the slide.",
+      "standards": [
+        {
+          "standard": "WCAG 2.2",
+          "clause": "1.3.2 Meaningful Sequence",
+          "relation": "requirement"
+        }
+      ],
+      "status": "partially_evaluated",
+      "limitation": "The shape tree order is also the stacking order, so a reorder is offered only where it would not change which of two overlapping objects is on top. The intended order is a judgement; top-to-bottom, left-to-right is only a starting point.",
+      "targets": 3,
+      "pass": 0,
+      "fail": 0,
+      "needsReview": 3,
+      "unsupported": 0,
+      "fixOperations": [
+        "set_reading_order"
+      ]
+    },
+    {
+      "ruleId": "pptx.text.contrast",
+      "ruleVersion": 1,
+      "title": "Text has enough contrast",
+      "description": "Text colour against its background meets 4.5:1, or 3:1 for large text.",
+      "standards": [
+        {
+          "standard": "WCAG 2.2",
+          "clause": "1.4.3 Contrast (Minimum)",
+          "relation": "requirement"
+        }
+      ],
+      "status": "partially_evaluated",
+      "limitation": "Evaluated only where the text colour is stated on the run and what lies behind it is a solid fill stated on the slide: the shape's own, the topmost earlier object covering the text's centre, or the slide background. Colours inherited from the layout, master or theme, gradients, pictures behind text, transparency and partial overlaps are not evaluated.",
+      "targets": 35,
+      "pass": 34,
+      "fail": 1,
+      "needsReview": 0,
+      "unsupported": 0,
+      "fixOperations": []
+    }
+  ],
+  "findings": [
+    {
+      "id": "pptx.object.alt-text@ppt/slides/slide1.xml#sp:2",
+      "ruleId": "pptx.object.alt-text",
+      "ruleVersion": 1,
+      "format": "pptx",
+      "severity": "error",
+      "outcome": "fail",
+      "target": "ppt/slides/slide1.xml#sp:2",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]/cSld[0]/spTree[0]/sp[0]",
+        "nativeId": "2",
+        "nativeIdKind": "p:cNvPr/@id",
+        "fingerprint": "ed528ea1fd1ea017"
+      },
+      "location": {
+        "label": "Slide 1",
+        "slide": 0
+      },
+      "title": "The shape has no alternative text",
+      "explanation": "A screen reader announces the object without saying what it shows. Describe it, or mark it decorative if it carries no information.",
+      "evidence": [
+        {
+          "rule": "alt.missing",
+          "value": "Cobalt rail",
+          "weight": 1.0
+        }
+      ],
+      "standards": [
+        {
+          "standard": "WCAG 2.2",
+          "clause": "1.1.1 Non-text Content",
+          "relation": "requirement"
+        }
+      ],
+      "fix": {
+        "fixability": "needs_input",
+        "operations": [
+          {
+            "operationId": "set_alt_text:ppt/slides/slide1.xml#sp:2",
+            "kind": "set_alt_text",
+            "targetId": "ppt/slides/slide1.xml#sp:2",
+            "expected": {
+              "altText": null,
+              "decorative": false
+            },
+            "value": {
+              "description": ""
+            }
+          },
+          {
+            "operationId": "set_decorative:ppt/slides/slide1.xml#sp:2",
+            "kind": "set_decorative",
+            "targetId": "ppt/slides/slide1.xml#sp:2",
+            "expected": {
+              "decorative": false
+            },
+            "value": {
+              "decorative": true
+            }
+          }
+        ],
+        "inputs": [
+          {
+            "path": "value.description",
+            "label": "Description",
+            "input": "multiline"
+          }
+        ]
+      },
+      "requiresReview": true,
+      "verification": "unverified"
+    },
+    {
+      "id": "pptx.slide.reading-order@ppt/slides/slide1.xml",
+      "ruleId": "pptx.slide.reading-order",
+      "ruleVersion": 1,
+      "format": "pptx",
+      "severity": "warning",
+      "outcome": "needs_review",
+      "target": "ppt/slides/slide1.xml",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]",
+        "nativeId": "256",
+        "nativeIdKind": "p:sldId/@id",
+        "fingerprint": "74d054f652e4feac"
+      },
+      "location": {
+        "label": "Slide 1",
+        "slide": 0
+      },
+      "title": "Slide 1: objects are not read in the order they appear",
+      "explanation": "A screen reader reads: Cobalt rail → Deck label → Title → Subtitle → WASM label → CRDT label → No uploads label → Cover statement → BetterOffice editor preview → Media fixture. Top to bottom the slide shows: Cobalt rail → Deck label → BetterOffice editor preview → Title → Subtitle → WASM label → CRDT label → No uploads label → Cover statement → Media fixture.",
+      "evidence": [
+        {
+          "rule": "order.current",
+          "value": "Cobalt rail → Deck label → Title → Subtitle → WASM label → CRDT label → No uploads label → Cover statement → BetterOffice editor preview → Media fixture",
+          "weight": 1.0
+        },
+        {
+          "rule": "order.visual",
+          "value": "Cobalt rail → Deck label → BetterOffice editor preview → Title → Subtitle → WASM label → CRDT label → No uploads label → Cover statement → Media fixture",
+          "weight": 0.6
+        },
+        {
+          "rule": "order.stackingConflicts",
+          "value": "0",
+          "weight": 1.0
+        }
+      ],
+      "standards": [
+        {
+          "standard": "WCAG 2.2",
+          "clause": "1.3.2 Meaningful Sequence",
+          "relation": "requirement"
+        }
+      ],
+      "fix": {
+        "fixability": "automatic",
+        "operations": [
+          {
+            "operationId": "set_reading_order:ppt/slides/slide1.xml",
+            "kind": "set_reading_order",
+            "targetId": "ppt/slides/slide1.xml",
+            "expected": {
+              "order": [
+                "ppt/slides/slide1.xml#sp:2",
+                "ppt/slides/slide1.xml#sp:3",
+                "ppt/slides/slide1.xml#sp:4",
+                "ppt/slides/slide1.xml#sp:5",
+                "ppt/slides/slide1.xml#sp:6",
+                "ppt/slides/slide1.xml#sp:7",
+                "ppt/slides/slide1.xml#sp:8",
+                "ppt/slides/slide1.xml#sp:9",
+                "ppt/slides/slide1.xml#sp:10",
+                "ppt/slides/slide1.xml#sp:90"
+              ]
+            },
+            "value": {
+              "order": [
+                "ppt/slides/slide1.xml#sp:2",
+                "ppt/slides/slide1.xml#sp:3",
+                "ppt/slides/slide1.xml#sp:10",
+                "ppt/slides/slide1.xml#sp:4",
+                "ppt/slides/slide1.xml#sp:5",
+                "ppt/slides/slide1.xml#sp:6",
+                "ppt/slides/slide1.xml#sp:7",
+                "ppt/slides/slide1.xml#sp:8",
+                "ppt/slides/slide1.xml#sp:9",
+                "ppt/slides/slide1.xml#sp:90"
+              ]
+            }
+          }
+        ],
+        "note": "The proposed order is top to bottom, left to right, title first. Confirm it is the order the slide should be read in."
+      },
+      "requiresReview": true,
+      "verification": "unverified"
+    }
+  ],
+  "conformance": "not assessed: these rules cover part of what makes a document accessible. Passing them is not a claim of conformance to WCAG, EN 301 549 or any other standard, and nothing here was checked in Microsoft Office or with assistive technology.",
+  "_note": "Excerpt: 2 of 100 findings, 3 of 9 rules."
+}

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "documentId": "doc-bfdcad9f47c9b614",
+  "baseRevision": 0,
+  "basePackageHash": "e59f893331d1e6d3a8dc60dd7f14cbd5bfe976be35e5ee0017b8211224c9301b",
+  "transaction": "atomic",
+  "label": "Describe the rail",
+  "operations": [
+    {
+      "operationId": "operation-1",
+      "kind": "set_alt_text",
+      "targetId": "ppt/slides/slide1.xml#sp:2",
+      "expected": {
+        "altText": null,
+        "decorative": false
+      },
+      "value": {
+        "description": "A cobalt rule down the left edge of the slide."
+      }
+    }
+  ]
+}

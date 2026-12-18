@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = [".", "crates/office_oxide_cli", "crates/office_oxide_mcp"]
-exclude = ["bench_rust", "fuzz"]
+members = [".", "crates/office_oxide_cli", "crates/office_oxide_mcp", "office_oxide_core_demo"]
+exclude = ["bench_rust", "fuzz", "office_oxide_core_demo/ml"]
 
 # Clippy lint configuration shared by every workspace member and every target
 # (lib, bin, test, example, bench). Centralises the allow-list so new crates
@@ -123,6 +123,11 @@ parallel = ["dep:rayon"]
 # only when enabled. Not for protecting anything and not FIPS-validated: MD5
 # and RC4 cannot be part of a FIPS 140 build.
 default-password = ["dep:md-5", "dep:sha1", "dep:sha2", "dep:aes", "dep:rc4"]
+# Accessibility workflow for DOCX, PPTX and XLSX (`office_oxide::a11y`):
+# native structure snapshots, per-format checks, typed change sets and a
+# package patcher that leaves untouched parts as they were. Builds natively
+# and for wasm32. Pulls in `sha2` for package and part hashes.
+a11y = ["dep:sha2"]
 
 [package.metadata.docs.rs]
 features = ["python", "parallel"]
@@ -137,6 +142,11 @@ python-source = "python"
 # release profile.
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
+
+[[example]]
+name = "a11y"
+path = "examples/rust/a11y.rs"
+required-features = ["a11y"]
 
 [[example]]
 name = "extract"

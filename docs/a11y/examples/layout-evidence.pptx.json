@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "renderer": "BetterOffice pptx (slide display list → Canvas 2D)",
+  "documentId": "doc-bfdcad9f47c9b614",
+  "revision": 0,
+  "packageHash": "e59f893331d1e6d3a8dc60dd7f14cbd5bfe976be35e5ee0017b8211224c9301b",
+  "layoutRevision": 1,
+  "context": {
+    "kind": "slide",
+    "index": 0
+  },
+  "units": "css-px",
+  "origin": "top-left",
+  "textOffsetEncoding": "utf16",
+  "geometryComplete": true,
+  "missingFonts": [],
+  "fragments": [
+    {
+      "key": {
+        "type": "shape",
+        "slide": 0,
+        "objectId": 3,
+        "path": "1"
+      },
+      "rects": [
+        [
+          72,
+          56,
+          240,
+          34
+        ]
+      ],
+      "text": "BETTEROFFICE  /  OPEN OOXML"
+    },
+    {
+      "key": {
+        "type": "shape",
+        "slide": 0,
+        "objectId": 9999
+      },
+      "rects": [
+        [
+          0,
+          0,
+          10,
+          10
+        ]
+      ]
+    }
+  ],
+  "_note": "What the layout adapter sends for one slide; rectangles are illustrative. The second fragment has no native source."
+}

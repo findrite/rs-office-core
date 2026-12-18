@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "documentId": "doc-bfdcad9f47c9b614",
+  "revision": 0,
+  "layoutRevision": 1,
+  "mapped": 1,
+  "ambiguous": 0,
+  "unmapped": 1,
+  "fragments": [
+    {
+      "index": 0,
+      "status": "mapped",
+      "nodeId": "ppt/slides/slide1.xml#sp:3",
+      "evidence": [
+        {
+          "rule": "identity.nativeId",
+          "value": "p:cNvPr/@id=3",
+          "weight": 1.0
+        },
+        {
+          "rule": "identity.shapePath",
+          "value": "1",
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "status": "unmapped",
+      "evidence": [
+        {
+          "rule": "unmapped",
+          "value": "the slide has no shape with that id or path; it may come from the layout or master",
+          "weight": 1.0
+        }
+      ]
+    }
+  ]
+}

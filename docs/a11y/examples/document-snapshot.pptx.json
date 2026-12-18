@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "engineVersion": "office-a11y/1.0",
+  "documentId": "doc-bfdcad9f47c9b614",
+  "format": "pptx",
+  "packageHash": "e59f893331d1e6d3a8dc60dd7f14cbd5bfe976be35e5ee0017b8211224c9301b",
+  "revision": 0,
+  "layoutRevision": null,
+  "metadata": {
+    "title": "BetterOffice — office files without the office",
+    "creator": "BetterOffice"
+  },
+  "parts": [
+    {
+      "name": "[Content_Types].xml",
+      "contentType": "application/xml",
+      "bytes": 1560,
+      "sha256": "1b7cdc40bd887dc689cb3ff086e0c896811efc3f3327a845387113069d45e058",
+      "interpreted": false
+    },
+    {
+      "name": "_rels/.rels",
+      "contentType": "application/vnd.openxmlformats-package.relationships+xml",
+      "bytes": 602,
+      "sha256": "bea258aad21858187473e07a43198fa638dbcc7a294e7948a536dfdebbe44d7a",
+      "interpreted": false
+    },
+    {
+      "name": "docProps/core.xml",
+      "contentType": "application/vnd.openxmlformats-package.core-properties+xml",
+      "bytes": 639,
+      "sha256": "db9aebb9977fb913f15dd25f5ffed3a351315bad0677409e95427590b6de88bb",
+      "interpreted": true
+    },
+    {
+      "name": "docProps/app.xml",
+      "contentType": "application/vnd.openxmlformats-officedocument.extended-properties+xml",
+      "bytes": 428,
+      "sha256": "aad8d226f05a312d5199c3038e3a3546eb2951fbf0a97dccaf7cb8a881fa2a52",
+      "interpreted": false
+    },
+    {
+      "name": "ppt/presentation.xml",
+      "contentType": "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+      "bytes": 602,
+      "sha256": "99cd2a92fba5c6640d52eb397fc1a4c123eb04ec0f39c5dd3f6783cea4f99490",
+      "interpreted": true
+    },
+    {
+      "name": "ppt/_rels/presentation.xml.rels",
+      "contentType": "application/vnd.openxmlformats-package.relationships+xml",
+      "bytes": 719,
+      "sha256": "8926da0c5572e0a7ea83c317499b36428f2be771aa45964ce80fec5912f44258",
+      "interpreted": false
+    }
+  ],
+  "roots": [
+    "ppt/slides/slide1.xml"
+  ],
+  "nodes": [
+    {
+      "id": "ppt/slides/slide1.xml",
+      "kind": "slide",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]",
+        "nativeId": "256",
+        "nativeIdKind": "p:sldId/@id",
+        "fingerprint": "74d054f652e4feac"
+      },
+      "children": [
+        "ppt/slides/slide1.xml#sp:2",
+        "ppt/slides/slide1.xml#sp:3",
+        "ppt/slides/slide1.xml#sp:4",
+        "ppt/slides/slide1.xml#sp:5",
+        "ppt/slides/slide1.xml#sp:6",
+        "ppt/slides/slide1.xml#sp:7",
+        "ppt/slides/slide1.xml#sp:8",
+        "ppt/slides/slide1.xml#sp:9",
+        "ppt/slides/slide1.xml#sp:10",
+        "ppt/slides/slide1.xml#sp:90"
+      ],
+      "context": {
+        "slide": 0,
+        "frameEmu": [
+          0,
+          0,
+          12192000,
+          6858000
+        ]
+      },
+      "semantics": {},
+      "props": {
+        "layoutPart": "ppt/slideLayouts/slideLayout1.xml",
+        "layoutType": "blank",
+        "readingOrder": [
+          "ppt/slides/slide1.xml#sp:2",
+          "ppt/slides/slide1.xml#sp:3",
+          "ppt/slides/slide1.xml#sp:4",
+          "ppt/slides/slide1.xml#sp:5",
+          "ppt/slides/slide1.xml#sp:6",
+          "ppt/slides/slide1.xml#sp:7",
+          "ppt/slides/slide1.xml#sp:8",
+          "ppt/slides/slide1.xml#sp:9",
+          "ppt/slides/slide1.xml#sp:10",
+          "ppt/slides/slide1.xml#sp:90"
+        ],
+        "titlePlaceholders": 0
+      },
+      "capabilities": [
+        {
+          "kind": "set_reading_order",
+          "supported": true
+        }
+      ]
+    },
+    {
+      "id": "ppt/slides/slide1.xml#sp:3",
+      "kind": "shape",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]/cSld[0]/spTree[0]/sp[1]",
+        "nativeId": "3",
+        "nativeIdKind": "p:cNvPr/@id",
+        "fingerprint": "301c97acadaab4e0"
+      },
+      "parent": "ppt/slides/slide1.xml",
+      "context": {
+        "slide": 0,
+        "shapePath": "1",
+        "frameEmu": [
+          762000,
+          533400,
+          2971800,
+          426720
+        ]
+      },
+      "text": "BETTEROFFICE  /  OPEN OOXML",
+      "textLength": 27,
+      "semantics": {
+        "name": "Deck label",
+        "lang": "en-US"
+      },
+      "props": {
+        "depth": 0,
+        "fill": "101828",
+        "fontSizePt": 9.0,
+        "paint": "solid",
+        "textStyles": [
+          {
+            "background": "101828",
+            "backgroundSource": "shapeFill",
+            "bold": true,
+            "chars": 27,
+            "color": "FFFFFF",
+            "colorSource": "stated",
+            "sizePt": 9.0
+          }
+        ],
+        "zIndex": 1
+      },
+      "capabilities": [
+        {
+          "kind": "set_alt_text",
+          "supported": true
+        },
+        {
+          "kind": "set_decorative",
+          "supported": true
+        },
+        {
+          "kind": "set_text",
+          "supported": true
+        }
+      ]
+    },
+    {
+      "id": "ppt/slides/slide1.xml#sp:10",
+      "kind": "group",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]/cSld[0]/spTree[0]/grpSp[0]",
+        "nativeId": "10",
+        "nativeIdKind": "p:cNvPr/@id",
+        "fingerprint": "adbb3d3d0d05bd85"
+      },
+      "parent": "ppt/slides/slide1.xml",
+      "children": [
+        "ppt/slides/slide1.xml#sp:11",
+        "ppt/slides/slide1.xml#sp:12",
+        "ppt/slides/slide1.xml#sp:13",
+        "ppt/slides/slide1.xml#sp:14",
+        "ppt/slides/slide1.xml#sp:15",
+        "ppt/slides/slide1.xml#sp:16",
+        "ppt/slides/slide1.xml#sp:17",
+        "ppt/slides/slide1.xml#sp:18",
+        "ppt/slides/slide1.xml#sp:19",
+        "ppt/slides/slide1.xml#sp:20",
+        "ppt/slides/slide1.xml#sp:21",
+        "ppt/slides/slide1.xml#sp:22",
+        "ppt/slides/slide1.xml#sp:23",
+        "ppt/slides/slide1.xml#sp:24"
+      ],
+      "context": {
+        "slide": 0,
+        "shapePath": "8",
+        "frameEmu": [
+          7112000,
+          610000,
+          4320000,
+          5480000
+        ]
+      },
+      "semantics": {
+        "name": "BetterOffice editor preview"
+      },
+      "props": {
+        "depth": 0,
+        "paint": "none",
+        "zIndex": 8
+      },
+      "capabilities": [
+        {
+          "kind": "set_alt_text",
+          "supported": true
+        },
+        {
+          "kind": "set_decorative",
+          "supported": true
+        }
+      ]
+    },
+    {
+      "id": "ppt/slides/slide1.xml#sp:11",
+      "kind": "shape",
+      "source": {
+        "part": "ppt/slides/slide1.xml",
+        "locator": "/sld[0]/cSld[0]/spTree[0]/grpSp[0]/sp[0]",
+        "nativeId": "11",
+        "nativeIdKind": "p:cNvPr/@id",
+        "fingerprint": "b808ff68eec586bd"
+      },
+      "parent": "ppt/slides/slide1.xml#sp:10",
+      "context": {
+        "slide": 0,
+        "shapePath": "8.0",
+        "frameEmu": [
+          7112000,
+          610000,
+          4320000,
+          5480000
+        ]
+      },
+      "semantics": {
+        "name": "Preview field"
+      },
+      "props": {
+        "depth": 1,
+        "fill": "E6EBFF",
+        "inGroup": true,
+        "paint": "solid",
+        "zIndex": 0
+      },
+      "capabilities": [
+        {
+          "kind": "set_alt_text",
+          "supported": true
+        },
+        {
+          "kind": "set_decorative",
+          "supported": true
+        }
+      ]
+    }
+  ],
+  "coverage": [],
+  "_note": "Excerpt of a real snapshot (betteroffice-demo.pptx): 4 of 68 nodes, 6 of 18 parts."
+}

@@ -107,3 +107,9 @@ scripts/ooxml-validate/xsd/
 
 # cargo-mutants output
 mutants.out*/
+
+# The demo ML service builds on its own
+office_oxide_core_demo/ml/target/
+
+# The Editor tab bundle is built by office_oxide_core_demo/build-editor.sh
+office_oxide_core_demo/static/editor/

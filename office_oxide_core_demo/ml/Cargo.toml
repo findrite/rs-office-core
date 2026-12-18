@@ -1,0 +1,28 @@
+# The demo's layout and OCR service.
+#
+# Kept out of the office_oxide workspace (see `exclude` in the root
+# Cargo.toml): it depends on the rs-pdf-core repository beside this one for
+# its document layout detector and OCR pipeline, and on the ONNX Runtime.
+# office_oxide itself and the demo server build without either.
+[package]
+name = "office_oxide_demo_ml"
+version = "0.1.0"
+edition = "2021"
+description = "Layout detection and OCR for the office_oxide demo, on rs_pdf_core's detectors"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "office-oxide-demo-ml"
+path = "src/main.rs"
+
+[dependencies]
+rs_pdf_core = { path = "../../../rs-pdf-core", features = ["layout-detect", "ocr-detect"] }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The same major version rs_pdf_core hands pictures around in.
+image = { version = "0.24", default-features = false, features = ["png", "jpeg"] }
+
+[workspace]
