@@ -1336,7 +1336,11 @@ impl<W: Write + Seek> OpcWriter<W> {
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
         // Write part-level .rels files
-        for (source_path, builder) in &self.part_rels {
+        // In the order of their names: the map's own order changes from one
+        // run to the next, and the same package must be the same bytes.
+        let mut sources: Vec<(&String, &RelationshipsBuilder)> = self.part_rels.iter().collect();
+        sources.sort_by(|a, b| a.0.cmp(b.0));
+        for (source_path, builder) in sources {
             if builder.is_empty() {
                 continue;
             }
