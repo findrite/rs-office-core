@@ -2064,6 +2064,14 @@ fn chart_frame_xml(chart: &SheetChart, rid: &str, id: usize) -> String {
 /// One clustered column chart with a single series, its categories and
 /// values cached in the part (CT_ChartSpace, ECMA-376 §21.2.2.29).
 fn build_chart_xml(chart: &SheetChart) -> String {
+    chart_part_xml(chart, None)
+}
+
+/// The chart part of [`SheetChart`]. `workbook_rid` is the relationship of
+/// the chart part to a workbook embedded beside it (a chart in a document or
+/// on a slide keeps its data there): it is written as `c:externalData`, the
+/// element Word and PowerPoint open when a person chooses "Edit data".
+pub(crate) fn chart_part_xml(chart: &SheetChart, workbook_rid: Option<&str>) -> String {
     let text = |s: &str| xml_escape(s).replace('"', "&quot;");
     let format = text(chart.value_format.as_deref().unwrap_or("General"));
     let n = chart.values.len();
@@ -2092,9 +2100,10 @@ fn build_chart_xml(chart: &SheetChart) -> String {
 <c:gapWidth val=\"150\"/><c:axId val=\"504010001\"/><c:axId val=\"504010002\"/></c:barChart>\
 <c:catAx><c:axId val=\"504010001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:numFmt formatCode=\"General\" sourceLinked=\"0\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"504010002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>\
 <c:valAx><c:axId val=\"504010002\"/><c:scaling><c:orientation val=\"minMax\"/><c:min val=\"0\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:majorGridlines/><c:numFmt formatCode=\"{format}\" sourceLinked=\"0\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"504010001\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"between\"/></c:valAx>\
-</c:plotArea><c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart></c:chartSpace>",
+</c:plotArea><c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart>{external}</c:chartSpace>",
         title = text(&chart.title),
         series = text(&chart.series_name),
+        external = workbook_rid.map(|r| format!("<c:externalData r:id=\"{}\"><c:autoUpdate val=\"0\"/></c:externalData>", text(r))).unwrap_or_default(),
     )
 }
 

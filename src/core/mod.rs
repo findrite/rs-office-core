@@ -11,6 +11,8 @@ pub(crate) mod base64;
 /// Text extraction from DrawingML chart parts (`c:chartSpace`), shared by
 /// the DOCX and PPTX readers for charts embedded via a drawing relationship.
 pub mod chart;
+/// Native charts for documents and slides: the chart part and its embedded workbook.
+pub mod chart_write;
 pub(crate) mod codepage;
 /// `[Content_Types].xml` parsing and writing.
 pub mod content_types;

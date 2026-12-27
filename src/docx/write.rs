@@ -456,6 +456,8 @@ enum DocxElement {
     Table(DocxTable),
     RichTable(DocxRichTable),
     Image(usize),
+    /// A native chart: an index into `DocxWriter::charts`.
+    Chart(usize),
     SectPr(DocxSectPr),
     PageBreak,
     ColumnBreak,
@@ -656,6 +658,9 @@ struct ImageInfo {
 pub struct DocxWriter {
     elements: Vec<DocxElement>,
     images: Vec<DocxImage>,
+    /// Native charts, each written as a chart part with its data in an
+    /// embedded workbook (see [`crate::core::chart_write`]).
+    charts: Vec<crate::xlsx::write::SheetChart>,
     /// Page background colour, written as `w:background`.
     background_rgb: Option<[u8; 3]>,
     headers_footers: Vec<DocxHf>,
@@ -681,6 +686,7 @@ impl DocxWriter {
         Self {
             elements: Vec::new(),
             images: Vec::new(),
+            charts: Vec::new(),
             background_rgb: None,
             headers_footers: Vec::new(),
             hf_section_start: 0,
@@ -876,6 +882,21 @@ impl DocxWriter {
             self.elements.push(DocxElement::Image(idx));
         }
         self
+    }
+
+    /// Add a native column chart in its own paragraph: a DrawingML chart
+    /// part (`word/charts/chartN.xml`) whose data is kept in a workbook
+    /// embedded in the package, so Word draws it and "Edit data" opens the
+    /// numbers. `alt_text` becomes the drawing's description; the size is
+    /// `cx_emu` by `cy_emu`. A chart whose categories and values disagree is
+    /// not added (`false`).
+    pub fn add_chart(&mut self, chart: crate::xlsx::write::SheetChart) -> bool {
+        if !crate::core::chart_write::writable(&chart) {
+            return false;
+        }
+        self.charts.push(chart);
+        self.elements.push(DocxElement::Chart(self.charts.len() - 1));
+        true
     }
 
     /// Set section page setup and column layout (appended as `<w:sectPr>` at end of body).
@@ -1196,6 +1217,31 @@ impl DocxWriter {
                 positioning: img.positioning.clone(),
             });
         }
+
+        // --- Native charts: the chart part, and the workbook its data is in ---
+        let mut chart_rids: Vec<String> = Vec::with_capacity(self.charts.len());
+        for (i, chart) in self.charts.iter().enumerate() {
+            let n = i + 1;
+            let chart_part = PartName::new(&format!("/word/charts/chart{n}.xml"))?;
+            let book_part = PartName::new(&format!("/word/embeddings/Microsoft_Excel_Sheet{n}.xlsx"))?;
+            let book_rid = opc.add_part_rel(&chart_part, rel_types::PACKAGE, &format!("../embeddings/Microsoft_Excel_Sheet{n}.xlsx"));
+            let made = crate::core::chart_write::parts(chart, &book_rid)?;
+            opc.add_part(&chart_part, crate::core::chart_write::CT_CHART, &made.chart_xml)?;
+            opc.register_default_content_type("xlsx", crate::core::chart_write::CT_WORKBOOK);
+            opc.add_part(&book_part, crate::core::chart_write::CT_WORKBOOK, &made.workbook)?;
+            chart_rids.push(opc.add_part_rel(&doc_part, rel_types::CHART, &format!("charts/chart{n}.xml")));
+        }
+        // The body is written by free functions; they find a chart's
+        // relationship here, for the length of this call.
+        struct ChartReset(Vec<(String, crate::xlsx::write::SheetChart)>);
+        impl Drop for ChartReset {
+            fn drop(&mut self) {
+                let previous = std::mem::take(&mut self.0);
+                WRITTEN_CHARTS.with(|c| *c.borrow_mut() = previous);
+            }
+        }
+        let placed: Vec<(String, crate::xlsx::write::SheetChart)> = chart_rids.into_iter().zip(self.charts.iter().cloned()).collect();
+        let _chart_reset = ChartReset(WRITTEN_CHARTS.with(|c| c.replace(placed)));
 
         // --- Embed fonts ---
         // Three pieces have to land together so Word/LibreOffice
@@ -2294,6 +2340,13 @@ fn write_docx_element(
                         );
                     },
                 }
+            }
+        },
+        DocxElement::Chart(idx) => {
+            *image_counter += 1;
+            let placed = WRITTEN_CHARTS.with(|c| c.borrow().get(*idx).cloned());
+            if let Some((rid, chart)) = placed {
+                write_inline_chart_run(w, &rid, &chart, 40_000 + *image_counter);
             }
         },
         DocxElement::SectPr(_) => {},
@@ -3609,6 +3662,32 @@ fn write_blip(w: &mut Writer<Vec<u8>>, (rid, linked): (&str, bool)) {
     let mut blip = BytesStart::new("a:blip");
     blip.push_attribute((if linked { "r:link" } else { "r:embed" }, rid));
     w.write_event(Event::Empty(blip)).expect("write blip");
+}
+
+thread_local! {
+    /// The charts of the package being written: (relationship id, chart),
+    /// in the order of `DocxWriter::charts`. Set by `write_package`.
+    static WRITTEN_CHARTS: std::cell::RefCell<Vec<(String, crate::xlsx::write::SheetChart)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// One paragraph holding a native chart as an inline drawing
+/// (`a:graphicData` of the chart kind, naming the chart part by `r:id`).
+fn write_inline_chart_run(w: &mut Writer<Vec<u8>>, rid: &str, chart: &crate::xlsx::write::SheetChart, id: u32) {
+    let esc = |s: &str| quick_xml::escape::escape(s).replace('"', "&quot;");
+    let descr = chart.alt_text.as_deref().map(|a| format!(" descr=\"{}\"", esc(a))).unwrap_or_default();
+    let xml = format!(
+        "<w:p><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">\
+<wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>\
+<wp:docPr id=\"{id}\" name=\"{name}\"{descr}/><wp:cNvGraphicFramePr/>\
+<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">\
+<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"{rid}\"/>\
+</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>",
+        cx = chart.cx_emu.max(1),
+        cy = chart.cy_emu.max(1),
+        name = esc(&chart.title),
+        rid = esc(rid),
+    );
+    w.get_mut().extend_from_slice(xml.as_bytes());
 }
 
 fn write_inline_image_run(

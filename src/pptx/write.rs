@@ -248,6 +248,9 @@ pub(crate) enum BodyItem {
     /// same alt-only image; dropping it lost every such description on a
     /// round trip.
     Placeholder(String, i64, i64, u64, u64),
+    /// A native chart at the place its description names: a graphic frame
+    /// whose chart part keeps its data in an embedded workbook.
+    Chart(Box<crate::xlsx::write::SheetChart>),
 }
 
 // ---------------------------------------------------------------------------
@@ -506,9 +509,23 @@ impl SlideData {
         self
     }
 
+    /// Add a native column chart at `x_emu`, `y_emu`, `cx_emu` by `cy_emu`
+    /// of its description: a DrawingML chart part (`ppt/charts/chartN.xml`)
+    /// with its data in a workbook embedded in the package, so PowerPoint
+    /// draws it and "Edit data" opens the numbers. `alt_text` becomes the
+    /// frame's description. A chart whose categories and values disagree is
+    /// not added (`false`).
+    pub fn add_chart(&mut self, chart: crate::xlsx::write::SheetChart) -> bool {
+        if !crate::core::chart_write::writable(&chart) {
+            return false;
+        }
+        self.body_items.push(BodyItem::Chart(Box::new(chart)));
+        true
+    }
+
     fn has_placeholder_body(&self) -> bool {
         self.body_items.iter().any(|i| {
-            !matches!(i, BodyItem::TextBox(..) | BodyItem::Image(..) | BodyItem::Placeholder(..))
+            !matches!(i, BodyItem::TextBox(..) | BodyItem::Image(..) | BodyItem::Placeholder(..) | BodyItem::Chart(..))
         })
     }
 }
@@ -744,6 +761,7 @@ impl PptxWriter {
         opc.add_part(&layout_part, CT_SLIDE_LAYOUT, &layout_xml)?;
 
         let mut global_img_idx = 1u32;
+        let mut global_chart_idx = 1u32;
         for (i, slide) in self.slides.iter().enumerate() {
             let slide_part = &slide_parts[i];
 
@@ -775,6 +793,24 @@ impl PptxWriter {
                     opc.add_part(&media_part, fmt.content_type(), data)?;
                     img_rids.push((rid, *x, *y, *cx, *cy, alt.clone()));
                     global_img_idx += 1;
+                }
+            }
+
+            // One chart part per native chart, with the workbook its data
+            // is kept in. Chart parts are numbered through the whole deck.
+            let mut chart_rids: Vec<String> = Vec::new();
+            for item in &slide.body_items {
+                if let BodyItem::Chart(chart) = item {
+                    let n = global_chart_idx;
+                    global_chart_idx += 1;
+                    let chart_part = PartName::new(&format!("/ppt/charts/chart{n}.xml"))?;
+                    let book_part = PartName::new(&format!("/ppt/embeddings/Microsoft_Excel_Sheet{n}.xlsx"))?;
+                    let book_rid = opc.add_part_rel(&chart_part, rel_types::PACKAGE, &format!("../embeddings/Microsoft_Excel_Sheet{n}.xlsx"));
+                    let made = crate::core::chart_write::parts(chart, &book_rid)?;
+                    opc.add_part(&chart_part, crate::core::chart_write::CT_CHART, &made.chart_xml)?;
+                    opc.register_default_content_type("xlsx", crate::core::chart_write::CT_WORKBOOK);
+                    opc.add_part(&book_part, crate::core::chart_write::CT_WORKBOOK, &made.workbook)?;
+                    chart_rids.push(opc.add_part_rel(slide_part, rel_types::CHART, &format!("../charts/chart{n}.xml")));
                 }
             }
 
@@ -834,6 +870,7 @@ impl PptxWriter {
             }
 
             let slide_xml = generate_slide_xml(slide, &img_rids, self.cx, self.cy, &hyperlink_rids);
+            let slide_xml = place_charts(slide_xml, slide, &chart_rids);
             opc.add_part(slide_part, CT_SLIDE, &slide_xml)?;
         }
 
@@ -1259,6 +1296,7 @@ fn generate_notes_slide_xml(
             BodyItem::Table(..)
             | BodyItem::TextBox(..)
             | BodyItem::Image(..)
+            | BodyItem::Chart(..)
             | BodyItem::Placeholder(..) => {},
         }
     }
@@ -1590,7 +1628,7 @@ fn generate_slide_xml(
             .body_items
             .iter()
             .filter(|i| {
-                !matches!(i, BodyItem::TextBox(..) | BodyItem::Image(..) | BodyItem::Table(..))
+                !matches!(i, BodyItem::TextBox(..) | BodyItem::Image(..) | BodyItem::Table(..) | BodyItem::Chart(..))
             })
             .collect();
         write_body_shape(&mut w, next_id, &placeholder_items, pres_cx, pres_cy, hyperlink_rids);
@@ -1639,6 +1677,41 @@ fn generate_slide_xml(
         .expect("write");
 
     w.into_inner()
+}
+
+/// Put the slide's native charts into its shape tree, after every other
+/// shape: one `p:graphicFrame` each, naming its chart part by `r:id`.
+fn place_charts(mut slide_xml: Vec<u8>, slide: &SlideData, rids: &[String]) -> Vec<u8> {
+    if rids.is_empty() {
+        return slide_xml;
+    }
+    let esc = |s: &str| quick_xml::escape::escape(s).replace('"', "&quot;");
+    let mut frames = String::new();
+    let charts = slide.body_items.iter().filter_map(|i| match i {
+        BodyItem::Chart(c) => Some(c),
+        _ => None,
+    });
+    for (n, (chart, rid)) in charts.zip(rids).enumerate() {
+        let descr = chart.alt_text.as_deref().map(|a| format!(" descr=\"{}\"", esc(a))).unwrap_or_default();
+        frames.push_str(&format!(
+            "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"{id}\" name=\"{name}\"{descr}/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp=\"1\"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>\
+<p:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></p:xfrm>\
+<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">\
+<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"{rid}\"/></a:graphicData></a:graphic></p:graphicFrame>",
+            id = 60_000 + n,
+            name = esc(&chart.title),
+            x = chart.x_emu,
+            y = chart.y_emu,
+            cx = chart.cx_emu.max(1),
+            cy = chart.cy_emu.max(1),
+            rid = esc(rid),
+        ));
+    }
+    const END: &[u8] = b"</p:spTree>";
+    if let Some(at) = slide_xml.windows(END.len()).rposition(|w| w == END) {
+        slide_xml.splice(at..at, frames.into_bytes());
+    }
+    slide_xml
 }
 
 // Default placeholder geometry as fractions of slide width/height, derived from
@@ -1819,6 +1892,7 @@ fn write_body_shape(
             BodyItem::Table(..)
             | BodyItem::TextBox(..)
             | BodyItem::Image(..)
+            | BodyItem::Chart(..)
             | BodyItem::Placeholder(..) => {},
         }
     }
