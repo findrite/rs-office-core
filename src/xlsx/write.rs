@@ -410,6 +410,42 @@ pub struct SheetTextShape {
     pub cy_emu: i64,
 }
 
+/// A native column chart anchored on a worksheet: one series of values over
+/// named categories, written as a DrawingML chart part
+/// (`xl/charts/chart_<sheet>_<n>.xml`, ECMA-376 §21.2) that a spreadsheet
+/// application draws and lets a person restyle.
+///
+/// The values are stored in the chart (its cache), so it shows the right
+/// bars before anything recalculates; when `category_ref` and `value_ref`
+/// name cell ranges (`'Fees'!$A$2:$A$3`), the chart follows those cells.
+#[derive(Debug, Clone)]
+pub struct SheetChart {
+    /// The chart's title.
+    pub title: String,
+    /// The name of the one series.
+    pub series_name: String,
+    /// Category labels, one per value.
+    pub categories: Vec<String>,
+    /// The values, in the order of `categories`.
+    pub values: Vec<f64>,
+    /// The cell range the categories are read from, when there is one.
+    pub category_ref: Option<String>,
+    /// The cell range the values are read from, when there is one.
+    pub value_ref: Option<String>,
+    /// The number format of the values (`#,##0.00`); `General` when `None`.
+    pub value_format: Option<String>,
+    /// Alternative text, written as `xdr:cNvPr/@descr`.
+    pub alt_text: Option<String>,
+    /// X anchor in EMU, from sheet origin.
+    pub x_emu: i64,
+    /// Y anchor in EMU.
+    pub y_emu: i64,
+    /// Width in EMU.
+    pub cx_emu: i64,
+    /// Height in EMU.
+    pub cy_emu: i64,
+}
+
 /// Full internal sheet representation.
 struct SheetDataInner {
     pub name: String,
@@ -425,6 +461,8 @@ struct SheetDataInner {
     /// Text shapes anchored on this sheet via a DrawingML drawing part.
     /// Used by the layout-preserving PDF→XLSX path.
     pub text_shapes: Vec<SheetTextShape>,
+    /// Native charts anchored on this sheet via the same drawing part.
+    pub charts: Vec<SheetChart>,
     /// Per-cell external hyperlink targets (this writer had
     /// no hyperlink concept at all, so a cell's URL was silently dropped
     /// on every write, unconditionally).
@@ -450,6 +488,7 @@ impl SheetDataInner {
             page_setup: None,
             images: Vec::new(),
             text_shapes: Vec::new(),
+            charts: Vec::new(),
             hyperlinks: HashMap::new(),
             hyperlink_tooltips: HashMap::new(),
             comments: Vec::new(),
@@ -896,6 +935,18 @@ impl<'a> SheetData<'a> {
         self
     }
 
+    /// Anchor a native column chart on this worksheet. A chart whose
+    /// categories and values differ in number, or that has none, is not
+    /// added (`false`): a chart part with mismatched caches is one Excel
+    /// repairs away.
+    pub fn add_chart(&mut self, chart: SheetChart) -> bool {
+        if chart.values.is_empty() || chart.values.len() != chart.categories.len() || chart.values.iter().any(|v| !v.is_finite()) {
+            return false;
+        }
+        self.0.charts.push(chart);
+        true
+    }
+
     /// Anchor a picture on this worksheet at absolute EMU coordinates.
     ///
     /// On write the writer materialises a `xl/drawings/drawingN.xml`
@@ -1224,13 +1275,14 @@ impl XlsxWriter {
             // for the `<drawing r:id="…"/>` element inside the
             // worksheet XML below. Sheets without pictures or text
             // shapes get no drawing part at all.
-            let drawing_rid = if !sheet.images.is_empty() || !sheet.text_shapes.is_empty() {
+            let drawing_rid = if !sheet.images.is_empty() || !sheet.text_shapes.is_empty() || !sheet.charts.is_empty() {
                 Some(Self::write_drawing_for_sheet(
                     opc,
                     &part_name,
                     i + 1,
                     &sheet.images,
                     &sheet.text_shapes,
+                    &sheet.charts,
                 )?)
             } else {
                 None
@@ -1589,6 +1641,7 @@ impl XlsxWriter {
         sheet_n: usize,
         images: &[SheetImage],
         text_shapes: &[SheetTextShape],
+        charts: &[SheetChart],
     ) -> Result<String> {
         let drawing_target = format!("../drawings/drawing{}.xml", sheet_n);
         let drawing_rid = opc.add_part_rel(worksheet_part, rel_types::DRAWING, &drawing_target);
@@ -1640,7 +1693,29 @@ impl XlsxWriter {
         // picture and per text shape; anchor in EMU from the sheet
         // origin, with the picture's `<a:blip r:embed="rIdN"/>`
         // referring back to the image rels we just added.
-        let drawing_xml = build_drawing_xml(images, &blip_rids, text_shapes)?;
+        // One chart part per chart, related from the drawing part; the
+        // drawing holds a graphic frame that names it.
+        let mut chart_rids: Vec<String> = Vec::with_capacity(charts.len());
+        for (i, chart) in charts.iter().enumerate() {
+            let chart_part = PartName::new(&format!("/xl/charts/chart_{}_{}.xml", sheet_n, i + 1))?;
+            const CT_CHART: &str = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+            opc.add_part(&chart_part, CT_CHART, build_chart_xml(chart).as_bytes())?;
+            let target = format!("../charts/chart_{}_{}.xml", sheet_n, i + 1);
+            chart_rids.push(opc.add_part_rel(&drawing_part, rel_types::CHART, &target));
+        }
+
+        let mut drawing_xml = build_drawing_xml(images, &blip_rids, text_shapes)?;
+        if !charts.is_empty() {
+            // The frames go before the root's end tag.
+            const END: &[u8] = b"</xdr:wsDr>";
+            if drawing_xml.ends_with(END) {
+                drawing_xml.truncate(drawing_xml.len() - END.len());
+                for (i, (chart, rid)) in charts.iter().zip(&chart_rids).enumerate() {
+                    drawing_xml.extend_from_slice(chart_frame_xml(chart, rid, 20_000 + i).as_bytes());
+                }
+                drawing_xml.extend_from_slice(END);
+            }
+        }
         const CT_DRAWING: &str = "application/vnd.openxmlformats-officedocument.drawing+xml";
         opc.add_part(&drawing_part, CT_DRAWING, &drawing_xml)?;
 
@@ -1964,6 +2039,65 @@ fn build_vml_comments_xml(comments: &[SheetCommentOut]) -> Vec<u8> {
 /// through verbatim from the caller's `SheetImage`, which preserves
 /// source-PDF anchor positions on a PDF→XLSX→PDF round-trip when the
 /// upstream IR carries them.
+/// The graphic frame that places one chart in a drawing part.
+fn chart_frame_xml(chart: &SheetChart, rid: &str, id: usize) -> String {
+    let descr = chart
+        .alt_text
+        .as_deref()
+        .map(|a| format!(" descr=\"{}\"", xml_escape(a).replace('"', "&quot;")))
+        .unwrap_or_default();
+    format!(
+        "<xdr:absoluteAnchor><xdr:pos x=\"{}\" y=\"{}\"/><xdr:ext cx=\"{}\" cy=\"{}\"/>\
+<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=\"{}\"{descr}/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>\
+<xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
+<a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\">\
+<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"{rid}\"/></a:graphicData></a:graphic>\
+</xdr:graphicFrame><xdr:clientData/></xdr:absoluteAnchor>",
+        chart.x_emu,
+        chart.y_emu,
+        chart.cx_emu.max(1),
+        chart.cy_emu.max(1),
+        xml_escape(&chart.title).replace('"', "&quot;"),
+    )
+}
+
+/// One clustered column chart with a single series, its categories and
+/// values cached in the part (CT_ChartSpace, ECMA-376 §21.2.2.29).
+fn build_chart_xml(chart: &SheetChart) -> String {
+    let text = |s: &str| xml_escape(s).replace('"', "&quot;");
+    let format = text(chart.value_format.as_deref().unwrap_or("General"));
+    let n = chart.values.len();
+    let points = |values: Vec<String>| values.iter().enumerate().map(|(i, v)| format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>")).collect::<String>();
+    let labels = points(chart.categories.iter().map(|c| text(c)).collect());
+    let numbers = points(chart.values.iter().map(|v| v.to_string()).collect());
+    let cat = match &chart.category_ref {
+        Some(r) => format!("<c:strRef><c:f>{}</c:f><c:strCache><c:ptCount val=\"{n}\"/>{labels}</c:strCache></c:strRef>", text(r)),
+        None => format!("<c:strLit><c:ptCount val=\"{n}\"/>{labels}</c:strLit>"),
+    };
+    let val = match &chart.value_ref {
+        Some(r) => format!("<c:numRef><c:f>{}</c:f><c:numCache><c:formatCode>{format}</c:formatCode><c:ptCount val=\"{n}\"/>{numbers}</c:numCache></c:numRef>", text(r)),
+        None => format!("<c:numLit><c:formatCode>{format}</c:formatCode><c:ptCount val=\"{n}\"/>{numbers}</c:numLit>"),
+    };
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\
+<c:roundedCorners val=\"0\"/><c:chart>\
+<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr lang=\"en-US\"/><a:t>{title}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title>\
+<c:autoTitleDeleted val=\"0\"/><c:plotArea><c:layout/>\
+<c:barChart><c:barDir val=\"col\"/><c:grouping val=\"clustered\"/><c:varyColors val=\"0\"/>\
+<c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:tx><c:v>{series}</c:v></c:tx>\
+<c:spPr><a:solidFill><a:srgbClr val=\"257DE0\"/></a:solidFill></c:spPr><c:invertIfNegative val=\"0\"/>\
+<c:dLbls><c:numFmt formatCode=\"{format}\" sourceLinked=\"0\"/><c:showLegendKey val=\"0\"/><c:showVal val=\"1\"/><c:showCatName val=\"0\"/><c:showSerName val=\"0\"/><c:showPercent val=\"0\"/><c:showBubbleSize val=\"0\"/></c:dLbls>\
+<c:cat>{cat}</c:cat><c:val>{val}</c:val></c:ser>\
+<c:gapWidth val=\"150\"/><c:axId val=\"504010001\"/><c:axId val=\"504010002\"/></c:barChart>\
+<c:catAx><c:axId val=\"504010001\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:numFmt formatCode=\"General\" sourceLinked=\"0\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"504010002\"/><c:crosses val=\"autoZero\"/><c:auto val=\"1\"/><c:lblAlgn val=\"ctr\"/><c:lblOffset val=\"100\"/><c:noMultiLvlLbl val=\"0\"/></c:catAx>\
+<c:valAx><c:axId val=\"504010002\"/><c:scaling><c:orientation val=\"minMax\"/><c:min val=\"0\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"l\"/><c:majorGridlines/><c:numFmt formatCode=\"{format}\" sourceLinked=\"0\"/><c:majorTickMark val=\"none\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"504010001\"/><c:crosses val=\"autoZero\"/><c:crossBetween val=\"between\"/></c:valAx>\
+</c:plotArea><c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart></c:chartSpace>",
+        title = text(&chart.title),
+        series = text(&chart.series_name),
+    )
+}
+
 fn build_drawing_xml(
     images: &[SheetImage],
     blip_rids: &[String],
@@ -2626,6 +2760,59 @@ mod tests {
     /// The drawing writer named every picture `Picture N` and wrote no
     /// `descr`, so the description every other reader shows — and the only
     /// text an image contributes to `plain_text()` — was lost on write.
+    #[test]
+    fn test_a_native_chart_is_written_as_a_chart_part_and_read_back() {
+        let mut w = XlsxWriter::new();
+        {
+            let mut sheet = w.add_sheet("Fees");
+            sheet.set_cell(0, 0, CellData::String("Agreement".into()));
+            sheet.set_cell(0, 1, CellData::String("Monthly fee".into()));
+            sheet.set_cell(1, 0, CellData::String("Cedar & Co".into()));
+            sheet.set_cell(1, 1, CellData::Number(1200.0));
+            sheet.set_cell(2, 0, CellData::String("Lotus".into()));
+            sheet.set_cell(2, 1, CellData::Number(800.5));
+            let chart = SheetChart {
+                title: "Monthly fee <per agreement>".into(),
+                series_name: "Monthly fee".into(),
+                categories: vec!["Cedar & Co".into(), "Lotus".into()],
+                values: vec![1200.0, 800.5],
+                category_ref: Some("'Fees'!$A$2:$A$3".into()),
+                value_ref: Some("'Fees'!$B$2:$B$3".into()),
+                value_format: Some("#,##0.00".into()),
+                alt_text: Some("Column chart of two fees".into()),
+                x_emu: 3_000_000,
+                y_emu: 200_000,
+                cx_emu: 4_500_000,
+                cy_emu: 2_700_000,
+            };
+            assert!(sheet.add_chart(chart.clone()));
+            // A chart whose caches disagree is not written at all.
+            assert!(!sheet.add_chart(SheetChart { values: vec![1.0], ..chart }));
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        w.write_to(&mut out).unwrap();
+        let bytes = out.into_inner();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+        let mut read = |name: &str| {
+            use std::io::Read;
+            let mut s = String::new();
+            zip.by_name(name).unwrap_or_else(|_| panic!("{name} is in the package")).read_to_string(&mut s).unwrap();
+            s
+        };
+        let chart = read("xl/charts/chart_1_1.xml");
+        assert!(chart.contains("<c:barChart>") && chart.contains("<c:f>'Fees'!$B$2:$B$3</c:f>"), "{chart}");
+        assert!(chart.contains("Monthly fee &lt;per agreement&gt;") && chart.contains("<c:v>800.5</c:v>"), "{chart}");
+        let drawing = read("xl/drawings/drawing1.xml");
+        assert!(drawing.contains("<xdr:graphicFrame") && drawing.contains("descr=\"Column chart of two fees\"") && drawing.trim_end().ends_with("</xdr:wsDr>"), "{drawing}");
+        assert!(read("xl/drawings/_rels/drawing1.xml.rels").contains("../charts/chart_1_1.xml"));
+        assert!(read("[Content_Types].xml").contains("drawingml.chart+xml"));
+        assert!(read("xl/worksheets/sheet1.xml").contains("<drawing "));
+        // The reader finds the chart's words and cached numbers again.
+        let doc = crate::xlsx::XlsxDocument::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let text = doc.chart_text.join("\n");
+        assert!(text.contains("Monthly fee <per agreement>") && text.contains("Cedar & Co") && text.contains("1200") && text.contains("800.5"), "{text}");
+    }
+
     #[test]
     fn test_image_alt_text_round_trips_through_the_drawing_part() {
         let mut wb = XlsxWriter::new();
