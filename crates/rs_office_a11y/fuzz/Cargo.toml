@@ -12,6 +12,17 @@
 #   cargo +nightly fuzz run package_check -- -max_total_time=300
 #   cargo +nightly fuzz run package_mutation -- -max_total_time=300
 #   cargo +nightly fuzz run host_check_json -- -max_total_time=300
+#
+# Needs `cargo +nightly install cargo-fuzz --locked` and a C++ compiler that
+# finds its own standard headers (libFuzzer is C++). Where it does not, name
+# them: CXXFLAGS="-isystem <SDK>/usr/include/c++/v1".
+#
+# Last run: 2 January 2027, Intel Mac, nightly, cargo-fuzz 0.13.2, 180 seconds
+# each, no crash, no artifact:
+#   package_check     2,171,785 runs
+#   package_mutation      3,878 runs (each run opens, fixes and rereads a package)
+#   host_check_json   5,370,827 runs
+# Three minutes is a smoke run, not a campaign.
 [package]
 name = "rs-office-a11y-fuzz"
 version = "0.0.0"
