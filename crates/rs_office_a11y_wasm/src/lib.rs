@@ -125,6 +125,39 @@ impl OfficeSession {
         inspect::part_text(self.inner.package(), name, max_bytes as usize).map(|p| text(&p))
     }
 
+    /// Where the look of one node comes from, level by level.
+    #[wasm_bindgen(js_name = styleTraceJson)]
+    pub fn style_trace_json(&self, node_id: &str) -> Result<String, JsError> {
+        self.inner
+            .style_trace(node_id)
+            .map(|t| text(&t))
+            .map_err(engine_error)
+    }
+
+    /// The style chain of one cell of a sheet (zero-based sheet, A1 reference).
+    #[wasm_bindgen(js_name = styleTraceCellJson)]
+    pub fn style_trace_cell_json(&self, sheet: u32, reference: &str) -> Result<String, JsError> {
+        self.inner
+            .style_trace_cell(sheet, reference)
+            .map(|t| text(&t))
+            .map_err(engine_error)
+    }
+
+    /// The document's reusable styles and its theme.
+    #[wasm_bindgen(js_name = styleSheetJson)]
+    pub fn style_sheet_json(&self) -> Result<String, JsError> {
+        self.inner
+            .style_sheet()
+            .map(|t| text(&t))
+            .map_err(engine_error)
+    }
+
+    /// The positions the file states, per slide, in EMU and points.
+    #[wasm_bindgen(js_name = geometryJson)]
+    pub fn geometry_json(&self) -> String {
+        text(&self.inner.geometry())
+    }
+
     /// What differs between the file as opened and as it now stands.
     #[wasm_bindgen(js_name = diffJson)]
     pub fn diff_json(&self) -> Result<String, JsError> {

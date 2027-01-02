@@ -1,0 +1,31 @@
+[package]
+name = "rs_office_a11y_napi"
+description = "Node-API bindings of rs_office_a11y for the desktop app: bytes and JSON text in, bytes and JSON text out."
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/findrite/rs-office-core"
+authors = ["Pavan Deepak"]
+publish = false
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rs_office_a11y = { path = "../rs_office_a11y" }
+napi = { version = "2", features = ["napi8"] }
+napi-derive = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+napi-build = "2"
+
+[dev-dependencies]
+# Only for examples/make_fixture.rs, which writes the smoke test's document.
+zip = { version = "9.1", default-features = false, features = ["deflate"] }

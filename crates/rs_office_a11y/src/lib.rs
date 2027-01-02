@@ -26,6 +26,7 @@ pub mod autotag;
 pub mod check;
 pub mod error;
 pub mod extract;
+pub mod geometry;
 pub mod host;
 pub mod inspect;
 pub mod model;
@@ -34,6 +35,7 @@ pub mod package;
 pub mod patch;
 pub mod session;
 pub mod sourcemap;
+pub mod style;
 pub mod xml;
 
 pub use error::{A11yError, Code, Result};

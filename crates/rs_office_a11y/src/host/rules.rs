@@ -213,6 +213,7 @@ pub(crate) fn anchor_key(anchor: &Value) -> String {
     [
         key_part(get("kind")),
         key_part(get("slideId")),
+        key_part(get("sheetId")),
         key_part(get("id").or_else(|| get("index"))),
         key_part(get("start")),
         key_part(get("hash")),

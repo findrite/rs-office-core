@@ -241,6 +241,41 @@ impl Session {
         Ok(())
     }
 
+    /// Where the look of one node comes from: see [`crate::style::trace`].
+    pub fn style_trace(&self, node_id: &str) -> Result<crate::style::StyleTrace> {
+        crate::style::trace(&self.current, &self.snapshot, node_id)
+    }
+
+    /// The style chain of one cell, which need not be a node of the
+    /// snapshot: a sheet's cells are read on request.
+    pub fn style_trace_cell(
+        &self,
+        sheet: u32,
+        reference: &str,
+    ) -> Result<crate::style::StyleTrace> {
+        let cell = self.cell(sheet, reference).ok_or_else(|| {
+            A11yError::new(
+                Code::TargetNotFound,
+                format!("sheet {sheet} has no cell {reference} with content or a format"),
+            )
+        })?;
+        let mut with_cell = self.snapshot.clone();
+        with_cell.nodes.retain(|n| n.id != cell.id);
+        let id = cell.id.clone();
+        with_cell.nodes.push(cell);
+        crate::style::trace(&self.current, &with_cell, &id)
+    }
+
+    /// The document's reusable styles and theme.
+    pub fn style_sheet(&self) -> Result<crate::style::StyleSheet> {
+        crate::style::sheet(&self.current)
+    }
+
+    /// The positions the file states: see [`crate::geometry::report`].
+    pub fn geometry(&self) -> crate::geometry::GeometryReport {
+        crate::geometry::report(&self.snapshot)
+    }
+
     /// Why this document is never rewritten, when it is not. Checking is
     /// unaffected.
     pub fn write_block(&self) -> Option<(Code, &'static str)> {
