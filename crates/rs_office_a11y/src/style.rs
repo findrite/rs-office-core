@@ -244,10 +244,37 @@ fn from_hsl([h, s, l]: [f64; 3]) -> [f64; 3] {
     [channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0)]
 }
 
-/// Apply DrawingML colour adjustments, each a fraction of one (`lumMod`
-/// 0.75 is 75%). `tint` mixes towards white and `shade` towards black, by
-/// the fraction of the original that is kept. Adjustments this function
-/// does not know are returned, so the caller can lower its confidence.
+fn to_linear(v: f64) -> f64 {
+    let s = v / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn from_linear(l: f64) -> f64 {
+    let l = l.clamp(0.0, 1.0);
+    255.0
+        * if l <= 0.003_130_8 {
+            l * 12.92
+        } else {
+            1.055 * l.powf(1.0 / 2.4) - 0.055
+        }
+}
+
+/// Apply colour adjustments, each a fraction of one (`lumMod` 0.75 is 75%).
+///
+/// DrawingML `tint` mixes towards white and `shade` towards black by the
+/// fraction of the original that is kept, and the mixing is done in linear
+/// light, not on the stored sRGB values: that is what reproduces the colours
+/// PowerPoint itself shows (accent 4472C4 at shade 50% is 2F528F, its default
+/// outline). WordprocessingML `themeTint` and `themeShade` are a different
+/// operation under a similar name: they scale the HSL lightness, which
+/// reproduces the value Word stores beside the reference (4472C4 at
+/// themeShade BF is 2F5496); they are named `wordTint` and `wordShade` here.
+/// Adjustments this function does not know are returned, so the caller can
+/// lower its confidence.
 pub fn adjust(hex: &str, transforms: &[(String, f64)]) -> Option<(String, Vec<String>)> {
     let mut rgb = parse_hex(hex)?;
     let mut unknown = Vec::new();
@@ -268,8 +295,18 @@ pub fn adjust(hex: &str, transforms: &[(String, f64)]) -> Option<(String, Vec<St
                 hsl[1] = (hsl[1] * amount).clamp(0.0, 1.0);
                 rgb = from_hsl(hsl);
             },
-            "tint" => rgb = rgb.map(|v| v * amount + 255.0 * (1.0 - amount)),
-            "shade" => rgb = rgb.map(|v| v * amount),
+            "tint" => rgb = rgb.map(|v| from_linear(to_linear(v) * amount + (1.0 - amount))),
+            "shade" => rgb = rgb.map(|v| from_linear(to_linear(v) * amount)),
+            "wordTint" => {
+                let mut hsl = to_hsl(rgb);
+                hsl[2] = (hsl[2] * amount + (1.0 - amount)).clamp(0.0, 1.0);
+                rgb = from_hsl(hsl);
+            },
+            "wordShade" => {
+                let mut hsl = to_hsl(rgb);
+                hsl[2] = (hsl[2] * amount).clamp(0.0, 1.0);
+                rgb = from_hsl(hsl);
+            },
             other => unknown.push(other.to_string()),
         }
     }
@@ -306,7 +343,16 @@ pub fn theme(package: &Package, part: &str) -> Theme {
         for slot in doc.children(scheme) {
             let hex = doc.children(slot).next().and_then(|c| match doc.local(c) {
                 "srgbClr" => doc.attr(c, "", "val"),
-                "sysClr" => doc.attr(c, "", "lastClr"),
+                // `lastClr` is optional. Without it, the two system colours
+                // a theme uses have one meaning on a default desktop.
+                "sysClr" => {
+                    doc.attr(c, "", "lastClr")
+                        .or_else(|| match doc.attr(c, "", "val").as_deref() {
+                            Some("windowText") => Some("000000".to_string()),
+                            Some("window") => Some("FFFFFF".to_string()),
+                            _ => None,
+                        })
+                },
                 _ => None,
             });
             if let Some(hex) = hex.filter(|h| h.len() == 6) {
@@ -568,10 +614,10 @@ impl<'a> Collector<'a> {
                 };
                 let mut transforms = Vec::new();
                 if let Some(t) = byte("themeTint") {
-                    transforms.push(("tint".to_string(), f64::from(t) / 255.0));
+                    transforms.push(("wordTint".to_string(), f64::from(t) / 255.0));
                 }
                 if let Some(s) = byte("themeShade") {
-                    transforms.push(("shade".to_string(), f64::from(s) / 255.0));
+                    transforms.push(("wordShade".to_string(), f64::from(s) / 255.0));
                 }
                 if parse_hex(&val).is_some() {
                     // The application that saved the file wrote the colour it

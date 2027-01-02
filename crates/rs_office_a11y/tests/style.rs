@@ -130,7 +130,7 @@ fn a_word_paragraph_reports_each_value_with_the_level_that_states_it() {
     );
     let reference = source.theme.as_ref().expect("the theme reference is kept");
     assert_eq!((reference.name.as_str(), reference.slot.as_str()), ("accent1", "accent1"));
-    assert_eq!(reference.transforms, [("shade".to_string(), 191.0 / 255.0)]);
+    assert_eq!(reference.transforms, [("wordShade".to_string(), 191.0 / 255.0)]);
     assert_eq!(color.value, Some(json!("2F5496")));
 
     let family = prop(&heading, "font.family");
@@ -584,4 +584,35 @@ fn a_cell_reports_its_format_against_its_named_style() {
     // A two-colour pattern is not one colour.
     let c1 = style::trace(session.package(), &snapshot, &cell("C1").id).unwrap();
     assert_eq!(prop(&c1, "fill.color").state, "unknown");
+}
+
+#[test]
+fn tint_and_shade_give_the_colours_the_applications_themselves_show() {
+    let one = |name: &str, v: f64| vec![(name.to_string(), v)];
+    // PowerPoint's default outline for each accent is the accent at shade 50%.
+    for (accent, outline) in [
+        ("4472C4", "2F528F"),
+        ("ED7D31", "AE5A21"),
+        ("5B9BD5", "41719C"),
+        ("70AD47", "507E32"),
+    ] {
+        assert_eq!(
+            style::adjust(accent, &one("shade", 0.5)).unwrap().0,
+            outline,
+            "{accent} at shade 50%"
+        );
+    }
+    // Mixed in linear light, so half black is not half the stored value.
+    assert_eq!(style::adjust("FFFFFF", &one("shade", 0.5)).unwrap().0, "BCBCBC");
+    assert_eq!(style::adjust("000000", &one("tint", 0.4)).unwrap().0, "CBCBCB");
+    // Word's themeShade scales lightness: the value Word stores for Heading 1.
+    assert_eq!(
+        style::adjust("4472C4", &one("wordShade", 191.0 / 255.0))
+            .unwrap()
+            .0,
+        "2F5496"
+    );
+    assert_eq!(style::adjust("000000", &one("wordTint", 0.5)).unwrap().0, "808080");
+    // An adjustment that is not known is handed back, not ignored.
+    assert_eq!(style::adjust("4472C4", &one("hueMod", 0.5)).unwrap().1, ["hueMod"]);
 }
