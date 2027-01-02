@@ -81,7 +81,7 @@ in the BetterOffice repository is modified.
 cd ../../betteroffice
 bun run --filter '@betteroffice/docx-i18n' build && bun run --filter '@betteroffice/xlsx-i18n' build && bun run --filter '@betteroffice/pptx-i18n' build
 bun run --filter '@betteroffice/docx-react' build && bun run --filter '@betteroffice/xlsx-react' build && bun run --filter '@betteroffice/pptx-react' build
-cd ../office_oxide/office_oxide_core_demo
+cd ../rs-office-core/office_oxide_core_demo
 ./build-editor.sh          # bundles React and the three editors into static/editor/
 ```
 
@@ -111,7 +111,7 @@ say so and how to start it.
 The two tabs send a picture of the rendered view, or one picture from the
 document, to this service on this machine. Nothing else leaves the browser.
 
-### 3. office_oxide WASM (after any change under `src/a11y` or `src/wasm.rs`)
+### 3. office_oxide WASM (after any change under `crates/rs_office_a11y` or `src/wasm.rs`)
 
 ```bash
 cd ..                                            # the office_oxide repository root

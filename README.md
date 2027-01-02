@@ -35,6 +35,7 @@ A fast, memory-safe library for text extraction from Office documents. Rust core
 | C / other | header-only via FFI | [`include/office_oxide_c/`](include/office_oxide_c/) | [office_oxide.h](include/office_oxide_c/office_oxide.h) |
 | CLI | `office-oxide` binary | [`crates/office_oxide_cli/`](crates/office_oxide_cli/) | |
 | MCP server | `office-oxide-mcp` binary | [`crates/office_oxide_mcp/`](crates/office_oxide_mcp/) | |
+| Accessibility engine | `rs_office_a11y` (Rust), `_wasm` (browser), `_napi` (Node, Electron); not published | [`crates/rs_office_a11y*/`](crates/rs_office_a11y/) | [below](#accessibility-engine) |
 
 Ready-to-run demos (`extract`, `replace`, `read_xlsx`) exist for every binding under [`examples/`](examples/). Deeper language-specific guides live in [`docs/`](docs/): [Rust](docs/getting-started-rust.md) · [Python](docs/getting-started-python.md) · [Go](docs/getting-started-go.md) · [C#](docs/getting-started-csharp.md) · [JavaScript (native)](docs/getting-started-javascript.md) · [WASM](docs/getting-started-wasm.md) · [C FFI](docs/getting-started-c.md).
 
@@ -426,13 +427,72 @@ Add to your MCP client configuration:
 
 The server exposes `extract`, `replace_text`, and `info` tools. All processing runs locally — no files leave your machine.
 
+## Accessibility engine
+
+`rs_office_a11y` reads the native structure of a DOCX, PPTX or XLSX package,
+checks it with one rule profile per format, proposes fixes and writes them as
+typed changes. A save keeps every part that was not changed as it was, and each
+change is read back and verified. The same rules judge the structure a live
+editor reports (Word, PowerPoint, Excel, Google Docs, Slides, Sheets).
+
+| Crate | What it is |
+| --- | --- |
+| [`rs_office_a11y`](crates/rs_office_a11y/) | The engine: extract, check, propose, patch, undo; style chain and positions of a node; package limits. Depends on serde, serde_json, sha2 and zip only. `office_oxide` re-exports it as `office_oxide::a11y` (feature `a11y`). |
+| [`rs_office_a11y_wasm`](crates/rs_office_a11y_wasm/) | The browser module, for a Web Worker: `checkHost` and `OfficeSession`, JSON and bytes in and out. |
+| [`rs_office_a11y_napi`](crates/rs_office_a11y_napi/) | The same surface for Node and Electron, off the JavaScript thread. |
+| [`tools/betteroffice_oracle`](tools/betteroffice_oracle/) | Test only: compares colours, themes, styles and patches with an independent implementation. A workspace of its own, never shipped. |
+
+```bash
+# Engine
+cargo test -p rs_office_a11y --locked
+cargo run -p rs_office_a11y --example samples -- target/a11y-samples   # three documents and all the engine makes of them
+
+# Browser module -> dist/a11y-wasm, with a lock file naming the commit and the SHA-256 of every file
+rustup target add wasm32-unknown-unknown          # once
+cargo install wasm-pack --version 0.15.0 --locked # once
+scripts/build-a11y-wasm.sh [out-dir]
+
+# Node / Electron addon (release profile only), then its smoke test
+cargo build -p rs_office_a11y_napi --release --locked
+cargo run -p rs_office_a11y_napi --release --locked --example make_fixture -- target/a11y-napi/fixture.docx
+node crates/rs_office_a11y_napi/smoke/smoke.mjs target/a11y-napi/fixture.docx
+
+# What CI checks (.github/workflows/a11y.yml)
+cargo fmt -p rs_office_a11y -p rs_office_a11y_wasm -p rs_office_a11y_napi --check
+cargo clippy -p rs_office_a11y -p rs_office_a11y_wasm -p rs_office_a11y_napi --all-targets --locked -- -D warnings
+
+# Oracle: needs a BetterOffice checkout beside this repository
+RUSTUP_TOOLCHAIN=1.98.1 CARGO_TARGET_DIR="$PWD/target/oracle" \
+  cargo test --manifest-path tools/betteroffice_oracle/Cargo.toml
+```
+
+The smoke test copies the addon to `target/a11y-napi/rs_office_a11y.node`; the
+file name per operating system and how a desktop app loads it are in
+[its README](crates/rs_office_a11y_napi/README.md). Commit before building the
+browser module: a product that ships it pins the commit and the hashes of its
+lock file. Design and limits: [docs/a11y/ARCHITECTURE.md](docs/a11y/ARCHITECTURE.md),
+[docs/a11y/betteroffice-oracle.md](docs/a11y/betteroffice-oracle.md).
+
+The accessibility demo runs in the browser on port 3100
+(`cargo run -p office_oxide_core_demo`); what has to be built first is in
+[its README](office_oxide_core_demo/README.md).
+
 ## Building from Source
 
 ```bash
-git clone https://github.com/yfedoseev/office_oxide
-cd office_oxide
+git clone https://github.com/findrite/office_oxide rs-office-core
+cd rs-office-core
 cargo build --release
-cargo test
+cargo test --locked                                # the library
+cargo test --workspace --features a11y --locked    # every crate, with the accessibility engine
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+
+# Command line and MCP server
+cargo build --release -p office_oxide_cli -p office_oxide_mcp
+
+# WebAssembly package of the library
+wasm-pack build --target web --release --no-default-features --features wasm
 
 # Python bindings
 maturin develop --features python
@@ -454,6 +514,7 @@ cargo build --release --lib
 - **[Getting Started (C FFI)](docs/getting-started-c.md)** — C FFI guide
 - **[API Docs (Rust)](https://docs.rs/office_oxide)** — Full Rust API reference
 - **[Architecture](docs/ARCHITECTURE.md)** — System design and module structure
+- **[Accessibility engine](docs/a11y/ARCHITECTURE.md)** — Checks, typed fixes, browser and Node bindings
 
 ## Use Cases
 

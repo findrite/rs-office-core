@@ -28,6 +28,10 @@ your language.
   (format modules, the common OPC reader, the IR converters, the editing
   layer).
 - [MISSION.md](MISSION.md) — project goals and non-goals.
+- [a11y/ARCHITECTURE.md](a11y/ARCHITECTURE.md) — the accessibility engine
+  (checks, typed fixes, browser and Node bindings), and
+  [a11y/betteroffice-oracle.md](a11y/betteroffice-oracle.md), its test-only
+  cross-check.
 - [architecture/](architecture/), [specs/](specs/) — internal deep-dives
   (format notes, parsing invariants, benchmark methodology).
 

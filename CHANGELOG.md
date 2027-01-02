@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Accessibility engine as its own crate, `rs_office_a11y`** (`office_oxide::a11y` re-exports it under the same feature). New beside the checks and the typed fixes: rules over the structure a live editor reports (`host`), the style chain of a node (`style`), positions, overlaps and drawing order (`geometry`), parts, relationships and the difference between two packages (`inspect`).
+- **Browser and Node bindings of the engine**, `rs_office_a11y_wasm` and `rs_office_a11y_napi`. `scripts/build-a11y-wasm.sh` writes a lock file with the source commit and the SHA-256 and size of each file. `.github/workflows/a11y.yml` checks the three crates.
+- **Native column charts** in Word documents, slides and sheets, with their data in an embedded workbook; the reader finds a chart's words and numbers again.
+- **Test-only oracle**, `tools/betteroffice_oracle`: compares colours, themes, styles and patches with an independent implementation.
+
+### Changed
+
+- The engine reads strict-conformance packages and never rewrites them, lists damage a file arrived with without refusing a fix, refuses an operation whose target has changed, never rewrites a signed package, and bounds input size, entries, unpacked size, compression ratio and XML depth.
+- Opening a long document in the engine counts siblings once per part: 16,000 paragraphs went from 2.2 s to 0.12 s.
+
+### Fixed
+
+- DrawingML tint and shade mix in linear light and Word's `themeTint` / `themeShade` scale lightness, as the applications compute them.
+- A package's relationship parts are written in the order of their names, so the same document is the same bytes each time.
+
 ## [0.1.17] - 2026-11-10
 
 ### Added

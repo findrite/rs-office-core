@@ -2,7 +2,22 @@
 
 This describes what `office_oxide::a11y` and `office_oxide_core_demo` do, where
 each piece lives, and what is not supported. Paths are relative to the
-`office_oxide` repository unless they start with `betteroffice/`.
+repository root unless they start with `betteroffice/`.
+
+The engine is its own crate, `crates/rs_office_a11y`; `office_oxide` re-exports
+it as `office_oxide::a11y` under the feature `a11y`. Two more bindings stand
+beside the one in `src/wasm.rs`:
+
+| Crate | Surface |
+| --- | --- |
+| `crates/rs_office_a11y_wasm` | `checkHost` for what a live editor reports, `OfficeSession` for one package; built and pinned by `scripts/build-a11y-wasm.sh` |
+| `crates/rs_office_a11y_napi` | The same for Node and Electron, with a document handle, off the JavaScript thread |
+
+Besides what is described below, the engine has `host` (rules over a live
+editor's structure), `style` (where each property of a node comes from),
+`geometry` (frames, overlaps, drawing order), `inspect` (parts, relationships,
+package difference) and package `Limits`. Build commands are in the
+[README](../../README.md#accessibility-engine).
 
 ## Flow
 
@@ -28,15 +43,15 @@ back with only the patched parts replaced.
 
 | Component | Where | Responsibility |
 | --- | --- | --- |
-| Package | `src/a11y/package.rs` `Package` | ZIP entries in their original order with their original bytes; content types and relationships read on demand; `add_part` edits `[Content_Types].xml` and the relationships part in place. |
-| XML editor | `src/a11y/xml.rs` `XmlDoc`, `XmlEdit` | Namespace-aware index over the source text; edits are splices against byte positions, so everything an edit does not name is written back unchanged. |
-| Extraction | `src/a11y/extract/{docx,pptx,xlsx}.rs` | Native nodes, source references, native semantics, resolved properties, coverage gaps. |
-| Contracts | `src/a11y/model.rs` | Versioned JSON types (`SCHEMA_VERSION = 1`). |
-| Checker | `src/a11y/check/{mod,docx,pptx,xlsx,contrast}.rs` | Rule profiles `docx-a11y/1`, `pptx-a11y/1`, `xlsx-a11y/1`. |
-| Auto tag | `src/a11y/autotag.rs` | Proposals with evidence, provenance and native operations. |
-| Source mapper | `src/a11y/sourcemap.rs` `map` | Renderer fragment identity → native node, for one revision. |
-| Patcher | `src/a11y/patch/{mod,docx,pptx,xlsx}.rs` | One operation → edits on a staged package, with a record of how to undo each. |
-| Revision coordinator | `src/a11y/session.rs` `Session` | The one current package and revision; admission checks, transactions, validation, verification, undo/redo, ledger. |
+| Package | `crates/rs_office_a11y/src/package.rs` `Package` | ZIP entries in their original order with their original bytes; content types and relationships read on demand; `add_part` edits `[Content_Types].xml` and the relationships part in place. |
+| XML editor | `crates/rs_office_a11y/src/xml.rs` `XmlDoc`, `XmlEdit` | Namespace-aware index over the source text; edits are splices against byte positions, so everything an edit does not name is written back unchanged. |
+| Extraction | `crates/rs_office_a11y/src/extract/{docx,pptx,xlsx}.rs` | Native nodes, source references, native semantics, resolved properties, coverage gaps. |
+| Contracts | `crates/rs_office_a11y/src/model.rs` | Versioned JSON types (`SCHEMA_VERSION = 1`). |
+| Checker | `crates/rs_office_a11y/src/check/{mod,docx,pptx,xlsx,contrast}.rs` | Rule profiles `docx-a11y/1`, `pptx-a11y/1`, `xlsx-a11y/1`. |
+| Auto tag | `crates/rs_office_a11y/src/autotag.rs` | Proposals with evidence, provenance and native operations. |
+| Source mapper | `crates/rs_office_a11y/src/sourcemap.rs` `map` | Renderer fragment identity → native node, for one revision. |
+| Patcher | `crates/rs_office_a11y/src/patch/{mod,docx,pptx,xlsx}.rs` | One operation → edits on a staged package, with a record of how to undo each. |
+| Revision coordinator | `crates/rs_office_a11y/src/session.rs` `Session` | The one current package and revision; admission checks, transactions, validation, verification, undo/redo, ledger. |
 | WASM binding | `src/wasm.rs` `WasmA11ySession` | JSON in, JSON out. |
 | Layout adapters | `office_oxide_core_demo/static/render/*.js` | BetterOffice layout, paint and fragments. |
 | Demo | `office_oxide_core_demo/static/*.js` | The interface. |
@@ -58,15 +73,15 @@ means exercised in Chrome by `browser-check.mjs`.
 | --- | --- | --- | --- | --- |
 | OPC read | existing | `src/core/opc.rs` `OpcReader` | yes | yes |
 | Read-modify-write package | existing, not used for this | `src/core/editable.rs` `EditablePackage` re-serialises every `.rels` part and `[Content_Types].xml` and re-sorts entries | — | — |
-| Package that keeps entries as read | extended | `src/a11y/package.rs` | yes | yes |
-| Namespace-aware splice editing | extended | `src/a11y/xml.rs` | yes | yes |
-| Source identity on nodes | extended | `SourceRef` in `src/a11y/model.rs` | yes | yes |
-| DOCX paragraphs, runs, style inheritance, outline levels, numbering, tables, drawings, hyperlinks, languages, headers, footers, notes | existing parsers; read again with identity | `src/a11y/extract/docx.rs` | yes | yes |
+| Package that keeps entries as read | extended | `crates/rs_office_a11y/src/package.rs` | yes | yes |
+| Namespace-aware splice editing | extended | `crates/rs_office_a11y/src/xml.rs` | yes | yes |
+| Source identity on nodes | extended | `SourceRef` in `crates/rs_office_a11y/src/model.rs` | yes | yes |
+| DOCX paragraphs, runs, style inheritance, outline levels, numbering, tables, drawings, hyperlinks, languages, headers, footers, notes | existing parsers; read again with identity | `crates/rs_office_a11y/src/extract/docx.rs` | yes | yes |
 | DOCX `wp:docPr` id, name, title, decorative mark; `w:lang`; `w:tblDescription` | extended (the existing parser drops them) | same | yes | yes |
-| PPTX slides, shape tree with groups, placeholders, tables, pictures, notes, inherited placeholder frames | extended | `src/a11y/extract/pptx.rs` | yes | yes |
-| XLSX sheets, cells, formulas and cached values, shared strings, cell colours, tables, merges, panes, hidden rows and columns, hyperlinks, drawings, names | extended | `src/a11y/extract/xlsx.rs` | yes | yes |
-| Checker | extended | `src/a11y/check/` | yes | yes |
-| Typed native patching | extended | `src/a11y/patch/` | yes | yes |
+| PPTX slides, shape tree with groups, placeholders, tables, pictures, notes, inherited placeholder frames | extended | `crates/rs_office_a11y/src/extract/pptx.rs` | yes | yes |
+| XLSX sheets, cells, formulas and cached values, shared strings, cell colours, tables, merges, panes, hidden rows and columns, hyperlinks, drawings, names | extended | `crates/rs_office_a11y/src/extract/xlsx.rs` | yes | yes |
+| Checker | extended | `crates/rs_office_a11y/src/check/` | yes | yes |
+| Typed native patching | extended | `crates/rs_office_a11y/src/patch/` | yes | yes |
 | Text replace and set-cell | existing, not used | `src/edit.rs` (string search, no target identity) | — | — |
 | Recreate a document from IR | existing, not used | `src/create.rs` drops whatever the IR does not model | — | — |
 | WASM | existing binding, extended | `src/wasm.rs` | — | yes |
@@ -122,7 +137,7 @@ a split.
 
 ## Contracts
 
-All in `src/a11y/model.rs`, camelCase on the wire, each with `schemaVersion`.
+All in `crates/rs_office_a11y/src/model.rs`, camelCase on the wire, each with `schemaVersion`.
 Examples from real documents are in `docs/a11y/examples/`.
 
 | Contract | Type | Example |
@@ -138,7 +153,7 @@ Examples from real documents are in `docs/a11y/examples/`.
 Extracted semantics (`Node.semantics`), suggestions (`Proposal`), requested
 changes (`Operation`) and verified state (`OperationResult.observed`,
 `Finding.verification`) are separate types and are never merged. Errors are
-`{code, message, detail}` with the codes in `src/a11y/error.rs`.
+`{code, message, detail}` with the codes in `crates/rs_office_a11y/src/error.rs`.
 
 ## Operations
 
