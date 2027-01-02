@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# Test-only cross-check of rs_office_a11y against the independent BetterOffice
+# implementation. Nothing here is shipped: not in the browser bundle, not in
+# the desktop add-on, not in any published crate.
+#
+# Sibling-checkout convention: BetterOffice is expected next to this
+# repository, so that from this directory it is at ../../../betteroffice
+# (i.e. <parent>/rs-office-core and <parent>/betteroffice).
+# Written against BetterOffice commit bee9d4d8a87452a258228d115c8b9c665cf29916
+# (workspace version 0.6.0, Apache-2.0). BetterOffice needs a newer compiler
+# than this repository's default: run with RUSTUP_TOOLCHAIN=1.98.1.
+#
+# The empty [workspace] table keeps this crate out of the main workspace and
+# gives it its own Cargo.lock.
+
+[workspace]
+
+[package]
+name = "betteroffice_oracle"
+description = "Test-only oracle: rs_office_a11y style resolution and patch fidelity, cross-checked against BetterOffice."
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "betteroffice_oracle"
+
+[[bin]]
+name = "theme_demo"
+path = "src/bin/theme_demo.rs"
+
+[dependencies]
+rs_office_a11y = { path = "../../crates/rs_office_a11y" }
+serde_json = "1"
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
+
+# BetterOffice, read-only, by relative path. Parsers and oracles only: no
+# editor, layout, render or collaboration crates.
+ooxml-drawingml = { package = "betteroffice-drawingml", path = "../../../betteroffice/crates/ooxml-drawingml" }
+ooxml-opc = { package = "betteroffice-opc", path = "../../../betteroffice/crates/ooxml-opc" }
+docx-parse = { package = "betteroffice-docx-parse", path = "../../../betteroffice/crates/docx-parse" }
+pptx-parse = { package = "betteroffice-pptx-parse", path = "../../../betteroffice/crates/pptx-parse" }
+ooxml-fidelity = { package = "betteroffice-ooxml-fidelity", path = "../../../betteroffice/crates/ooxml-fidelity" }
+ooxml-diff = { package = "betteroffice-ooxml-diff", path = "../../../betteroffice/crates/ooxml-diff" }
