@@ -26,6 +26,7 @@ pub mod autotag;
 pub mod check;
 pub mod error;
 pub mod extract;
+pub mod host;
 pub mod model;
 pub mod ns;
 pub mod package;
