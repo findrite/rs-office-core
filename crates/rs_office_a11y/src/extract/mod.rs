@@ -359,6 +359,20 @@ pub fn drawingml_text(doc: &XmlDoc, body: ElemId) -> String {
     paragraphs.join("\n")
 }
 
+/// The largest coordinate or extent DrawingML allows, in EMU: the bound of
+/// `ST_Coordinate`.
+pub const MAX_EMU: i64 = 27_273_042_329_600;
+
+/// A coordinate or extent in EMU. A number beyond what the format allows is
+/// not a position: it is read as absent, so that no sum of two positions can
+/// pass what the type holds.
+pub fn emu(value: &str) -> Option<i64> {
+    value
+        .parse::<i64>()
+        .ok()
+        .filter(|v| (-MAX_EMU..=MAX_EMU).contains(v))
+}
+
 /// Read `docProps/core.xml`, through the package relationship that names it.
 pub fn core_properties(package: &Package) -> Metadata {
     let mut m = Metadata::default();

@@ -178,7 +178,7 @@ pub struct StyleSheet {
 
 fn parse_hex(hex: &str) -> Option<[f64; 3]> {
     let h = hex.trim_start_matches('#');
-    if h.len() != 6 {
+    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok().map(f64::from);
@@ -727,7 +727,7 @@ impl<'a> Collector<'a> {
                     "paragraph.outlineLevel",
                     None,
                     e,
-                    json!(level + 1),
+                    json!(u16::from(level) + 1),
                     doc.outer(e).to_string(),
                     None,
                 );
@@ -1641,12 +1641,7 @@ fn sheet_color(c: &mut Collector, name: &'static str, e: ElemId) {
     let doc = c.doc;
     let raw = doc.outer(e).to_string();
     if let Some(rgb) = doc.attr(e, "", "rgb") {
-        let hex = if rgb.len() == 8 {
-            rgb[2..].to_uppercase()
-        } else {
-            rgb.to_uppercase()
-        };
-        if parse_hex(&hex).is_some() {
+        if let Some(hex) = crate::extract::xlsx::rgb_hex(&rgb) {
             c.push(name, Some("hex"), e, json!(hex), raw, None);
         }
     } else if let Some(index) = doc

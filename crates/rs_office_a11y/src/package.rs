@@ -205,6 +205,15 @@ impl Package {
             )
         };
         let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| invalid(&e))?;
+        // The reader keeps one entry per name and drops the others without
+        // a word. Two entries of one name are two documents in one file:
+        // which is read depends on the reader, so neither is.
+        if archive.has_duplicate_names() {
+            return Err(A11yError::new(
+                Code::InvalidPackage,
+                "the package has two entries of the same name",
+            ));
+        }
         if archive.len() > limits.max_entries {
             return Err(over(format!(
                 "the package has {} entries, more than the {} this reader accepts",

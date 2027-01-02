@@ -351,6 +351,11 @@ pub(super) fn run(ctx: &mut Ctx) {
             let Some(color) = style["color"].as_str() else {
                 continue;
             };
+            // The shape has a fill of its own that is not one opaque colour:
+            // nothing drawn beneath the shape is behind its text.
+            if style["backgroundSource"] == "shapeFillUnresolved" {
+                continue;
+            }
             let own = style["backgroundSource"] == "shapeFill";
             let (background, source) = match (own, behind, node.context.frame_emu) {
                 (true, ..) => (style["background"].as_str().map(str::to_string), "shapeFill"),
@@ -448,7 +453,8 @@ fn reading_order(ctx: &mut Ctx, slide: &Node) {
         return;
     }
     let height = slide.context.frame_emu.map_or(6_858_000, |f| f[3]).max(1);
-    let band = height / 12;
+    // A slide shorter than twelve units still has bands of one unit.
+    let band = (height / 12).max(1);
     let mut visual: Vec<&Node> = order.clone();
     visual.sort_by_key(|n| {
         let f = n.context.frame_emu.unwrap_or([0; 4]);

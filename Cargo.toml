@@ -9,7 +9,7 @@ members = [
     "crates/rs_office_a11y_napi",
     "office_oxide_core_demo",
 ]
-exclude = ["bench_rust", "fuzz", "office_oxide_core_demo/ml"]
+exclude = ["bench_rust", "fuzz", "crates/rs_office_a11y/fuzz", "office_oxide_core_demo/ml"]
 
 # Clippy lint configuration shared by every workspace member and every target
 # (lib, bin, test, example, bench). Centralises the allow-list so new crates
