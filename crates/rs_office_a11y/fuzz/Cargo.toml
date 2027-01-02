@@ -1,0 +1,59 @@
+# cargo-fuzz targets for rs_office_a11y.
+#
+# The engine reads files and JSON somebody else made. No input may make it
+# panic, overflow or hang, and no package may be read past its limits.
+#
+# A workspace of its own (and excluded from the root workspace), so the
+# nightly toolchain and sanitizers cargo-fuzz needs never touch the normal
+# build and test. The same routines run on stable Rust, from a seeded
+# generator, in `../tests/mutation.rs`.
+#
+# Run from this directory's parent (crates/rs_office_a11y):
+#   cargo +nightly fuzz run package_check -- -max_total_time=300
+#   cargo +nightly fuzz run package_mutation -- -max_total_time=300
+#   cargo +nightly fuzz run host_check_json -- -max_total_time=300
+[package]
+name = "rs-office-a11y-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+[dependencies.rs_office_a11y]
+path = ".."
+
+# The seed packages in ../tests/support (shared with these targets through
+# #[path]) are written with the same ZIP writer as the engine's own.
+[dependencies.zip]
+version = "9.1"
+default-features = false
+features = ["deflate"]
+
+[workspace]
+
+[[bin]]
+name = "package_check"
+path = "fuzz_targets/package_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package_mutation"
+path = "fuzz_targets/package_mutation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "host_check_json"
+path = "fuzz_targets/host_check_json.rs"
+test = false
+doc = false
+bench = false
