@@ -23,6 +23,13 @@
 #   package_mutation      3,878 runs (each run opens, fixes and rereads a package)
 #   host_check_json   5,370,827 runs
 # Three minutes is a smoke run, not a campaign.
+#
+# package_mutation again, the same day, for an hour (-max_total_time=3660
+# -timeout=10 -report_slow_units=2): 103,799 runs in 3,661 seconds, no crash,
+# no timeout, no run of two seconds or more, corpus of 2,806 inputs. It is slow
+# by design: each run opens a package, checks it, applies up to three fixes,
+# saves, reopens and checks again (tests/fuzz_timing.rs measures where the
+# time goes).
 [package]
 name = "rs-office-a11y-fuzz"
 version = "0.0.0"
