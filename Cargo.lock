@@ -1069,6 +1069,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rs_office_a11y_wasm"
+version = "0.2.0"
+dependencies = [
+ "rs_office_a11y",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -5,6 +5,7 @@ members = [
     "crates/office_oxide_cli",
     "crates/office_oxide_mcp",
     "crates/rs_office_a11y",
+    "crates/rs_office_a11y_wasm",
     "office_oxide_core_demo",
 ]
 exclude = ["bench_rust", "fuzz", "office_oxide_core_demo/ml"]

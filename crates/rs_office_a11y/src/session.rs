@@ -18,7 +18,7 @@ use super::check;
 use super::error::{A11yError, Code, Result};
 use super::extract;
 use super::model::*;
-use super::package::{Package, sha256_hex};
+use super::package::{Limits, Package, sha256_hex};
 use super::patch::{self, Restore, Staged};
 use super::sourcemap;
 
@@ -51,7 +51,12 @@ impl Session {
     /// Open a document from the bytes of a file. `document_id` names it in
     /// every contract; when absent an id is derived from the file's hash.
     pub fn open(bytes: &[u8], document_id: Option<&str>) -> Result<Self> {
-        let package = Package::read(bytes)?;
+        Self::open_with(bytes, document_id, &Limits::default())
+    }
+
+    /// Open a document under the given package limits.
+    pub fn open_with(bytes: &[u8], document_id: Option<&str>, limits: &Limits) -> Result<Self> {
+        let package = Package::read_with(bytes, limits)?;
         let format = package.format()?;
         let document_id = match document_id {
             Some(id) if !id.is_empty() => id.to_string(),
@@ -70,6 +75,17 @@ impl Session {
             redo: Vec::new(),
             seq: 0,
         })
+    }
+
+    /// The package as it was opened. Read again from the kept bytes.
+    pub fn original_package(&self) -> Result<Package> {
+        Package::read_with(
+            &self.original_bytes,
+            &Limits {
+                max_input_bytes: u64::MAX,
+                ..Limits::default()
+            },
+        )
     }
 
     /// Document id.
