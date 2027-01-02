@@ -1,0 +1,128 @@
+name: PREP a11y
+
+# The accessibility engine and its two bindings only: rs_office_a11y,
+# rs_office_a11y_wasm (browser) and rs_office_a11y_napi (desktop). The
+# workspace-wide checks are in ci.yml.
+on:
+  push:
+    paths:
+      - 'crates/rs_office_a11y*/**'
+      - 'scripts/build-a11y-wasm.sh'
+      - 'Cargo.lock'
+      - '.github/workflows/a11y.yml'
+  pull_request:
+    paths:
+      - 'crates/rs_office_a11y*/**'
+      - 'scripts/build-a11y-wasm.sh'
+      - 'Cargo.lock'
+      - '.github/workflows/a11y.yml'
+
+# Minimal token permissions: every job only reads the repository.
+permissions:
+  contents: read
+
+# Cancel in-progress runs on the same ref when a new one starts.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  # Formatting, lints and the engine's tests.
+  check:
+    name: Format, Clippy, Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting
+        run: cargo fmt -p rs_office_a11y -p rs_office_a11y_wasm -p rs_office_a11y_napi --check
+
+      - name: Run Clippy
+        run: >-
+          cargo clippy -p rs_office_a11y -p rs_office_a11y_wasm -p rs_office_a11y_napi
+          --all-targets --locked -- -D warnings
+
+      - name: Run the engine's tests
+        run: cargo test -p rs_office_a11y --locked
+
+  # The browser module, and how large it is.
+  wasm:
+    name: WASM Build and Size
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the module
+        run: >-
+          cargo build -p rs_office_a11y_wasm --target wasm32-unknown-unknown
+          --profile release-small --locked
+
+      # 600 KB gzipped is a PROPOSED budget, not an agreed one: change the
+      # number here once the owner settles it. It is measured on the module
+      # cargo writes, before wasm-bindgen post-processes it, with `gzip -9`
+      # as scripts/build-a11y-wasm.sh measures the shipped file.
+      - name: Fail when the module is over the size budget
+        env:
+          BUDGET_BYTES: 614400
+        run: |
+          wasm=target/wasm32-unknown-unknown/release-small/rs_office_a11y_wasm.wasm
+          raw=$(wc -c < "$wasm" | tr -d ' ')
+          gz=$(gzip -9 -c "$wasm" | wc -c | tr -d ' ')
+          echo "rs_office_a11y_wasm.wasm: ${raw} bytes, ${gz} bytes gzipped (budget ${BUDGET_BYTES})"
+          if [ "$gz" -gt "$BUDGET_BYTES" ]; then
+            echo "::error::the module is ${gz} bytes gzipped, over the budget of ${BUDGET_BYTES}"
+            exit 1
+          fi
+
+  # The desktop addon: build it and run the Node smoke test on each OS.
+  napi:
+    name: NAPI Build and Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Build the addon
+        run: cargo build -p rs_office_a11y_napi --release --locked
+
+      - name: Write the smoke test's document
+        run: cargo run -p rs_office_a11y_napi --release --locked --example make_fixture -- fixture.docx
+
+      # The script copies the built library to target/a11y-napi/rs_office_a11y.node
+      # and loads that copy.
+      - name: Run the smoke test
+        run: node crates/rs_office_a11y_napi/smoke/smoke.mjs fixture.docx
