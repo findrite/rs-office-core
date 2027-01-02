@@ -19,10 +19,20 @@ out="$(cd "$out" && pwd)"
 cd "$root"
 # Named outright, so the module can never carry the commit of an earlier build.
 export RS_OFFICE_SOURCE_COMMIT="$(git rev-parse HEAD)"
+# The module is shipped and committed elsewhere, so it must not name the machine
+# that built it: the crate cache, the toolchain and this checkout are written
+# under fixed names in panic locations. Any flags already set are kept.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$rustup_home=/rustup --remap-path-prefix=$root=/rs-office-core"
 wasm-pack build crates/rs_office_a11y_wasm --target web --profile release-small \
   --out-dir "$out" --out-name rs_office_a11y --no-pack -- --locked
 
 rm -f "$out/.gitignore"
+if LC_ALL=C grep -a -q -e "$HOME" -e "$root" "$out/rs_office_a11y_bg.wasm" "$out/rs_office_a11y.js"; then
+  echo "The module names a path of this machine. It is not to ship like that." >&2
+  exit 1
+fi
 # Stops the build when a crate states no licence; the module is not to ship without its notices.
 python3 "$root/scripts/a11y_wasm_notices.py" "$out/THIRD-PARTY-NOTICES.txt"
 commit="$(git rev-parse HEAD)"
