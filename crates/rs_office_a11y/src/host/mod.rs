@@ -375,6 +375,11 @@ pub struct Coverage {
     /// them.
     #[serde(default)]
     pub tabs: Option<State<f64>>,
+    /// What the host gives an add-on no way to see at all: `pageVariants`
+    /// for the headers and footers of a first page or of even pages,
+    /// `suggestions` for edits that were suggested and not yet accepted.
+    #[serde(default)]
+    pub unseen: Vec<String>,
 }
 
 /// What a live editor reports about its open document.

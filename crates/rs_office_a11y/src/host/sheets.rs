@@ -13,7 +13,7 @@
 use serde_json::{Value, json};
 
 use super::js::{self, Pattern};
-use super::rules::{Found, excerpt, fix, guided, msg, num, sc_headings, sc_info};
+use super::rules::{Found, excerpt, file_anchor, fix, guided, msg, num, sc_headings, sc_info};
 use super::{Ctx, HeaderGuess, Node, State};
 
 fn default_sheet_name() -> &'static Pattern {
@@ -201,12 +201,15 @@ pub fn sheet_structure(ctx: &Ctx) -> Vec<Value> {
 /// What was not read, or was counted and not checked, says so: a sheet
 /// read in part, links that were not looked for, comments and notes,
 /// conditional formats. Otherwise a result for the part would be taken for
-/// a result for the sheet.
+/// a result for the sheet. Comments or notes that could not be counted are
+/// said once for the workbook, not on every sheet: it is the client that
+/// cannot count them, not the sheet.
 pub fn sheet_coverage(ctx: &Ctx) -> Vec<Value> {
     let unreadable = |s: Option<&State<f64>>| s.is_some_and(State::unreadable);
     let count = |s: Option<&State<f64>>| s.and_then(|s| s.value().copied()).unwrap_or(0.0);
+    let sheets = sheets_of(ctx);
     let mut out = Vec::new();
-    for s in &sheets_of(ctx) {
+    for s in &sheets {
         let name = excerpt(js::trim(s.name), 60);
         let mut say = |variant: Option<&str>, params: Value| {
             out.push(
@@ -233,9 +236,6 @@ pub fn sheet_coverage(ctx: &Ctx) -> Vec<Value> {
         if remarks > 0.0 {
             say(Some("remarks"), json!({"name": name, "count": num(remarks)}));
         }
-        if unreadable(s.comments) || unreadable(s.notes) {
-            say(Some("remarksUnread"), json!({"name": name}));
-        }
         let formats = count(s.conditional_formats);
         if formats > 0.0 {
             say(Some("conditional"), json!({"name": name, "count": num(formats)}));
@@ -243,6 +243,23 @@ pub fn sheet_coverage(ctx: &Ctx) -> Vec<Value> {
         if unreadable(s.conditional_formats) {
             say(Some("conditionalUnread"), json!({"name": name}));
         }
+    }
+    let comments = sheets.iter().any(|s| unreadable(s.comments));
+    let notes = sheets.iter().any(|s| unreadable(s.notes));
+    let variant = match (comments, notes) {
+        (true, true) => Some("remarksUnread"),
+        (true, false) => Some("commentsUnread"),
+        (false, true) => Some("notesUnread"),
+        (false, false) => None,
+    };
+    if variant.is_some() {
+        out.push(
+            Found {
+                variant,
+                ..Found::new("sheet-coverage", "sheets", sc_info(), "review", file_anchor())
+            }
+            .build(),
+        );
     }
     out
 }
