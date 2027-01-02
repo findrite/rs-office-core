@@ -6,6 +6,8 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-env-changed=RS_OFFICE_SOURCE_COMMIT");
     println!("cargo:rerun-if-changed=../../.git/HEAD");
+    // HEAD names a branch and does not change when the branch moves; its log does.
+    println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
     let git = |args: &[&str]| {
         Command::new("git")
             .args(args)

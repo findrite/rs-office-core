@@ -15,6 +15,8 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
 cd "$root"
+# Named outright, so the module can never carry the commit of an earlier build.
+export RS_OFFICE_SOURCE_COMMIT="$(git rev-parse HEAD)"
 wasm-pack build crates/rs_office_a11y_wasm --target web --profile release-small \
   --out-dir "$out" --out-name rs_office_a11y --no-pack -- --locked
 
