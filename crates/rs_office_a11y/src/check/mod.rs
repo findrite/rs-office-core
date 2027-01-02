@@ -236,6 +236,86 @@ pub fn location(node: &Node) -> Location {
     }
 }
 
+/// A document that was not read is not a document with nothing wrong in it.
+/// When the snapshot has no content nodes, or a part could not be read,
+/// "nothing found" is an absence of evidence, so no rule may keep a pass it
+/// reached by finding nothing.
+fn guard_unread(ctx: &mut Ctx) {
+    let unread: Vec<&CoverageGap> = ctx
+        .snap
+        .coverage
+        .iter()
+        .filter(|g| g.area == "unreadable-part")
+        .collect();
+    let content = ctx
+        .snap
+        .nodes
+        .iter()
+        .filter(|n| !matches!(n.kind, NodeKind::Sheet | NodeKind::Slide))
+        .count();
+    let parts = |gaps: &[&CoverageGap]| {
+        gaps.iter()
+            .filter_map(|g| g.part.as_deref())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if content == 0 && (!unread.is_empty() || ctx.snap.nodes.is_empty()) {
+        let why = if unread.is_empty() {
+            "No content could be read from the document, so nothing was evaluated.".to_string()
+        } else {
+            format!(
+                "The document could not be read ({}), so nothing was evaluated.",
+                parts(&unread)
+            )
+        };
+        for rule in &mut ctx.rules {
+            rule.status = "not_evaluated".to_string();
+            rule.limitation = Some(why.clone());
+            rule.targets = 0;
+            rule.pass = 0;
+            rule.fail = 0;
+            rule.needs_review = 0;
+            rule.unsupported = 0;
+        }
+        let format = ctx.snap.format;
+        ctx.findings.clear();
+        ctx.findings.push(Finding {
+            id: "document.not-evaluated@document".to_string(),
+            rule_id: "document.not-evaluated".to_string(),
+            rule_version: 1,
+            format,
+            severity: Severity::Error,
+            outcome: Outcome::NotEvaluated,
+            target: None,
+            source: None,
+            location: Location {
+                label: "Document".to_string(),
+                ..Location::default()
+            },
+            title: "The document was not evaluated".to_string(),
+            explanation: why,
+            evidence: Vec::new(),
+            standards: Vec::new(),
+            fix: FixInfo::none(),
+            requires_review: true,
+            verification: VerificationStatus::Unverified,
+        });
+    } else if !unread.is_empty() {
+        // Some parts were read. What was found stands; a rule that found
+        // nothing to object to has only looked at part of the document.
+        let why = format!(
+            "Not every part could be read ({}); the result covers the rest only.",
+            parts(&unread)
+        );
+        for rule in ctx.rules.iter_mut().filter(|r| r.status == "evaluated") {
+            rule.status = "partially_evaluated".to_string();
+            rule.limitation = Some(why.clone());
+        }
+        ctx.findings
+            .retain(|f| !(f.outcome == Outcome::Pass && f.target.is_none()));
+    }
+}
+
 /// Run the profile of the snapshot's format.
 pub fn run(snap: &DocumentSnapshot) -> CheckReport {
     let mut ctx = Ctx::new(snap);
@@ -253,6 +333,7 @@ pub fn run(snap: &DocumentSnapshot) -> CheckReport {
             "xlsx-a11y/1"
         },
     };
+    guard_unread(&mut ctx);
     CheckReport {
         schema_version: SCHEMA_VERSION,
         engine_version: ENGINE_VERSION.to_string(),

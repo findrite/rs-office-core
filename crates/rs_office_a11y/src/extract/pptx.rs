@@ -533,9 +533,16 @@ fn shapes(
             prop(&mut n, "hasMergedCells", merged);
             set_text(&mut n, &cells_text.join(" | "));
         }
-        n.capabilities = vec![can("set_alt_text"), can("set_decorative")];
+        n.capabilities = vec![can("set_alt_text")];
         if table.is_some() {
+            // A table is content by definition; the patcher refuses to hide one.
+            n.capabilities.push(cannot(
+                "set_decorative",
+                "a table carries content and cannot be marked decorative",
+            ));
             n.capabilities.push(can("set_table_header_row"));
+        } else {
+            n.capabilities.push(can("set_decorative"));
         }
         if let Some(body) = body {
             let fields = doc.descendants(body).any(|e| doc.is(e, ns::A, "fld"));

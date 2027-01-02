@@ -488,7 +488,10 @@ fn worksheet(
                     .and_then(|v| v.parse::<u32>().ok())
                     .unwrap_or(1)
             };
-            hidden_cols.push([n("min") - 1, n("max").min(16_384) - 1]);
+            hidden_cols.push([
+                n("min").saturating_sub(1),
+                n("max").min(16_384).saturating_sub(1),
+            ]);
         }
     }
     let sheet_id = b.push(s, None);
@@ -503,7 +506,7 @@ fn worksheet(
             let row_number = doc.attr(row, "", "r").and_then(|r| r.parse::<u32>().ok());
             if truthy(doc.attr(row, "", "hidden"), false) {
                 if let Some(r) = row_number {
-                    hidden_rows.push(r - 1);
+                    hidden_rows.push(r.saturating_sub(1));
                 }
             }
             for c in doc.children(row).filter(|c| doc.is(*c, ns::S, "c")) {
@@ -810,8 +813,8 @@ fn drawing(
                 "groupedObjects",
                 doc.descendants(object)
                     .filter(|e| doc.is(*e, ns::XDR, "cNvPr"))
-                    .count() as u64
-                    - 1,
+                    .count()
+                    .saturating_sub(1) as u64,
             );
         }
         n.capabilities = vec![can("set_alt_text"), can("set_decorative")];

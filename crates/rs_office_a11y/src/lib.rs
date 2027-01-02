@@ -36,5 +36,5 @@ pub mod xml;
 
 pub use error::{A11yError, Code, Result};
 pub use model::*;
-pub use package::Package;
+pub use package::{Limits, Package};
 pub use session::Session;

@@ -21,6 +21,27 @@ pub const TEXT_CAP: usize = 4000;
 pub fn snapshot(package: &Package, document_id: &str, revision: u64) -> Result<DocumentSnapshot> {
     let format = package.format()?;
     let mut b = Builder::new(package);
+    for problem in package.problems() {
+        b.gap(
+            "package-damage",
+            format!("{problem}. The file arrived like this; it is reported and left as it is."),
+            None,
+        );
+    }
+    if package.is_signed() {
+        b.gap(
+            "digital-signature",
+            "the document is digitally signed; it is checked, and never rewritten, because a change would invalidate the signature",
+            None,
+        );
+    }
+    if package.has_macros() {
+        b.gap(
+            "macros",
+            "the document holds a VBA project; it is not read and is kept byte for byte",
+            None,
+        );
+    }
     b.metadata = core_properties(package);
     if let Some(core) = core_part(package) {
         b.interpreted(&core);
@@ -80,14 +101,12 @@ impl<'a> Builder<'a> {
     pub fn xml(&mut self, part: &str) -> Option<XmlDoc> {
         match self.package.xml(part) {
             Ok(doc) => {
-                let root_ns = doc.ns(doc.root());
-                if root_ns.starts_with(ns::STRICT_PREFIX) {
+                if doc.is_strict() {
                     self.gap(
                         "strict-conformance",
-                        "the part uses the strict namespaces, which are not read",
+                        "the part is in the strict conformance class; it is read through the transitional names of the same elements and is not rewritten",
                         Some(part),
                     );
-                    return None;
                 }
                 Some(doc)
             },

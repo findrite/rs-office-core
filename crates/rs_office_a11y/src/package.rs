@@ -21,12 +21,117 @@ use super::error::{A11yError, Code, Result};
 use super::model::Format;
 use super::xml::XmlDoc;
 
-/// Entries beyond this count are refused.
+/// Most entries a package may have.
 pub const MAX_ENTRIES: usize = 20_000;
-/// Total uncompressed bytes beyond this are refused.
+/// Most bytes a package may unpack to.
 pub const MAX_TOTAL_BYTES: u64 = 1 << 30;
-/// A single entry larger than this is refused.
+/// Most bytes one entry may unpack to.
 pub const MAX_ENTRY_BYTES: u64 = 512 << 20;
+
+/// Bounds on what is unpacked from a file someone else made. Exceeding any
+/// of them is [`Code::LimitExceeded`], decided before or while the entry is
+/// inflated, never after the memory is spent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// Most bytes the file itself may have.
+    pub max_input_bytes: u64,
+    /// Most entries.
+    pub max_entries: usize,
+    /// Most bytes all entries may unpack to.
+    pub max_total_bytes: u64,
+    /// Most bytes one entry may unpack to.
+    pub max_entry_bytes: u64,
+    /// Most unpacked bytes per byte of file. Office packages compress about
+    /// ten to one; a file built to exhaust memory compresses a thousand to
+    /// one.
+    pub max_ratio: u64,
+    /// The ratio is not applied below this many unpacked bytes, so a small
+    /// and very repetitive part is not mistaken for an attack.
+    pub ratio_floor_bytes: u64,
+}
+
+impl Default for Limits {
+    /// Limits for a native process.
+    fn default() -> Self {
+        Limits {
+            max_input_bytes: 512 << 20,
+            max_entries: MAX_ENTRIES,
+            max_total_bytes: MAX_TOTAL_BYTES,
+            max_entry_bytes: MAX_ENTRY_BYTES,
+            max_ratio: 200,
+            ratio_floor_bytes: 32 << 20,
+        }
+    }
+}
+
+impl Limits {
+    /// Limits for a browser tab or an add-in task pane, where the whole
+    /// package sits in one WebAssembly memory.
+    pub fn browser() -> Self {
+        Limits {
+            max_input_bytes: 100 << 20,
+            max_entries: 5_000,
+            max_total_bytes: 300 << 20,
+            max_entry_bytes: 150 << 20,
+            max_ratio: 100,
+            ratio_floor_bytes: 16 << 20,
+        }
+    }
+}
+
+/// Something wrong with a package as a container, whoever caused it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Problem {
+    /// A part that must be XML is not well formed.
+    Unreadable {
+        /// The part.
+        part: String,
+        /// What the reader said.
+        detail: String,
+    },
+    /// Two relationships of one part share an id.
+    DuplicateId {
+        /// The relationship part.
+        part: String,
+        /// The id.
+        id: String,
+    },
+    /// An internal relationship points at a part that is not in the package.
+    MissingTarget {
+        /// The relationship part.
+        part: String,
+        /// The relationship id.
+        id: String,
+        /// The missing part.
+        target: String,
+    },
+    /// A part has no content type.
+    NoContentType {
+        /// The part.
+        part: String,
+    },
+    /// The package is not a DOCX, PPTX or XLSX document.
+    Format {
+        /// What the reader said.
+        detail: String,
+    },
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Problem::Unreadable { part, detail } => write!(f, "{part} cannot be read: {detail}"),
+            Problem::DuplicateId { part, id } => {
+                write!(f, "{part} has two relationships with the id {id}")
+            },
+            Problem::MissingTarget { part, id, target } => {
+                write!(f, "{part}: relationship {id} points at a missing part {target}")
+            },
+            Problem::NoContentType { part } => write!(f, "the part {part} has no content type"),
+            Problem::Format { detail } => f.write_str(detail),
+        }
+    }
+}
 
 const NS_CT: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 const NS_REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -76,6 +181,23 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 impl Package {
     /// Read a package from the bytes of a file.
     pub fn read(bytes: &[u8]) -> Result<Self> {
+        Self::read_with(bytes, &Limits::default())
+    }
+
+    /// Read a package under the given limits.
+    pub fn read_with(bytes: &[u8], limits: &Limits) -> Result<Self> {
+        let over = |what: String| A11yError::new(Code::LimitExceeded, what);
+        if bytes.len() as u64 > limits.max_input_bytes {
+            return Err(over(format!(
+                "the file is {} bytes, more than the {} this reader accepts",
+                bytes.len(),
+                limits.max_input_bytes
+            )));
+        }
+        // What the file may unpack to, from its own size.
+        let ratio_budget = (bytes.len() as u64)
+            .saturating_mul(limits.max_ratio)
+            .max(limits.ratio_floor_bytes);
         let invalid = |e: &dyn std::fmt::Display| {
             A11yError::new(
                 Code::InvalidPackage,
@@ -83,8 +205,12 @@ impl Package {
             )
         };
         let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| invalid(&e))?;
-        if archive.len() > MAX_ENTRIES {
-            return Err(A11yError::new(Code::LimitExceeded, "the package has too many entries"));
+        if archive.len() > limits.max_entries {
+            return Err(over(format!(
+                "the package has {} entries, more than the {} this reader accepts",
+                archive.len(),
+                limits.max_entries
+            )));
         }
         let mut entries = Vec::with_capacity(archive.len());
         let mut index = BTreeMap::new();
@@ -95,23 +221,32 @@ impl Package {
                 continue;
             }
             let name = file.name().map_err(|e| invalid(&e))?.to_string();
-            if file.size() > MAX_ENTRY_BYTES {
-                return Err(A11yError::new(
-                    Code::LimitExceeded,
-                    format!("the entry {name} is too large"),
-                ));
+            if file.size() > limits.max_entry_bytes {
+                return Err(over(format!("the entry {name} is too large")));
             }
-            let mut data = Vec::with_capacity(file.size().min(16 << 20) as usize);
+            // The size an entry declares is not trusted: the read itself is
+            // cut off one byte past whichever bound is nearest.
+            let left = limits
+                .max_entry_bytes
+                .min(limits.max_total_bytes.saturating_sub(total))
+                .min(ratio_budget.saturating_sub(total));
+            let mut data = Vec::with_capacity(file.size().min(left).min(16 << 20) as usize);
             (&mut file)
-                .take(MAX_ENTRY_BYTES + 1)
+                .take(left + 1)
                 .read_to_end(&mut data)
                 .map_err(|e| invalid(&e))?;
             total += data.len() as u64;
-            if data.len() as u64 > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES {
-                return Err(A11yError::new(
-                    Code::LimitExceeded,
-                    "the package is too large when unpacked",
-                ));
+            if data.len() as u64 > limits.max_entry_bytes {
+                return Err(over(format!("the entry {name} is too large")));
+            }
+            if total > limits.max_total_bytes {
+                return Err(over("the package is too large when unpacked".to_string()));
+            }
+            if total > ratio_budget {
+                return Err(over(format!(
+                    "the package unpacks to more than {} times its size; a compression ratio like that is not an Office document",
+                    limits.max_ratio
+                )));
             }
             if index.insert(name.clone(), entries.len()).is_some() {
                 return Err(A11yError::new(
@@ -488,24 +623,38 @@ impl Package {
         out
     }
 
-    /// Check what a package needs for an application to open it: content
-    /// types and every relationship part are well formed, relationship ids
-    /// are unique within their part, internal targets exist, and every part
-    /// has a content type.
-    pub fn validate(&self) -> Result<()> {
-        let invalid = |m: String| A11yError::new(Code::PatchInvalid, m);
-        self.xml("[Content_Types].xml")
-            .map_err(|e| invalid(e.message))?;
+    /// Everything wrong with the package as a container: content types and
+    /// relationship parts that are not well formed, relationship ids used
+    /// twice in one part, internal targets that do not exist, parts with no
+    /// content type. Sorted, so two packages can be compared.
+    pub fn problems(&self) -> Vec<Problem> {
+        let mut out = Vec::new();
+        if let Err(e) = self.xml("[Content_Types].xml") {
+            out.push(Problem::Unreadable {
+                part: "[Content_Types].xml".to_string(),
+                detail: e.message,
+            });
+        }
         for name in self.names() {
             if name.ends_with(".rels") {
-                let doc = self.xml(name).map_err(|e| invalid(e.message))?;
+                let doc = match self.xml(name) {
+                    Ok(doc) => doc,
+                    Err(e) => {
+                        out.push(Problem::Unreadable {
+                            part: name.to_string(),
+                            detail: e.message,
+                        });
+                        continue;
+                    },
+                };
                 let mut seen = std::collections::BTreeSet::new();
                 for c in doc.children(doc.root()) {
                     if let Some(id) = doc.attr(c, "", "Id") {
                         if !seen.insert(id.clone()) {
-                            return Err(invalid(format!(
-                                "{name} has two relationships with the id {id}"
-                            )));
+                            out.push(Problem::DuplicateId {
+                                part: name.to_string(),
+                                id,
+                            });
                         }
                     }
                 }
@@ -518,18 +667,75 @@ impl Package {
                             && !self.has(target)
                             && !self.has(&percent_decode(target))
                         {
-                            return Err(invalid(format!(
-                                "{name}: relationship {} points at a missing part {target}",
-                                rel.id
-                            )));
+                            out.push(Problem::MissingTarget {
+                                part: name.to_string(),
+                                id: rel.id.clone(),
+                                target: target.to_string(),
+                            });
                         }
                     }
                 }
             } else if name != "[Content_Types].xml" && self.content_type(name).is_none() {
-                return Err(invalid(format!("the part {name} has no content type")));
+                out.push(Problem::NoContentType {
+                    part: name.to_string(),
+                });
             }
         }
-        self.format().map(|_| ())
+        if let Err(e) = self.format() {
+            out.push(Problem::Format { detail: e.message });
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Check what a package needs for an application to open it. Fails on
+    /// the first of [`Package::problems`].
+    pub fn validate(&self) -> Result<()> {
+        match self.problems().into_iter().next() {
+            Some(problem) => Err(A11yError::new(Code::PatchInvalid, problem.to_string())),
+            None => Ok(()),
+        }
+    }
+
+    /// Check an edited package against the one it was made from. Damage the
+    /// base already had is the file's own and does not stop a change; only a
+    /// problem the edit added does.
+    pub fn validate_against(&self, base: &Package) -> Result<()> {
+        let before = base.problems();
+        let added: Vec<String> = self
+            .problems()
+            .into_iter()
+            .filter(|p| !before.contains(p))
+            .map(|p| p.to_string())
+            .collect();
+        if added.is_empty() {
+            Ok(())
+        } else {
+            Err(A11yError::new(Code::PatchInvalid, added.join("; ")))
+        }
+    }
+
+    /// Whether the main part is in the strict-conformance namespaces.
+    pub fn is_strict(&self) -> bool {
+        self.main_part()
+            .and_then(|main| self.xml(&main).ok())
+            .is_some_and(|doc| doc.is_strict())
+    }
+
+    /// Whether the package carries a digital signature. Any change to a
+    /// signed part invalidates the signature.
+    pub fn is_signed(&self) -> bool {
+        self.names().any(|n| n.starts_with("_xmlsignatures/"))
+            || self
+                .rels("")
+                .iter()
+                .any(|r| r.rel_type.ends_with("/digital-signature/origin"))
+    }
+
+    /// Whether the package holds a VBA project. It is never read or changed.
+    pub fn has_macros(&self) -> bool {
+        self.names().any(|n| n.ends_with("vbaProject.bin"))
     }
 }
 

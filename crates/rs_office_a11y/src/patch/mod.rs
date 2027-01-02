@@ -153,6 +153,15 @@ impl<'a> Staged<'a> {
                     .unwrap_or("the target does not allow it"),
             ));
         }
+        if let Some(recorded) = op.expected_fingerprint.as_deref() {
+            if recorded != node.source.fingerprint {
+                return Err(err(
+                    Code::TargetStale,
+                    format!("'{id}' is no longer the content the request was made for"),
+                )
+                .with_detail(json!({"expectedFingerprint": recorded, "fingerprint": node.source.fingerprint})));
+            }
+        }
         Ok(node)
     }
 

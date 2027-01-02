@@ -15,8 +15,26 @@ use std::ops::Range;
 
 use super::error::{A11yError, Code};
 
-/// Nesting deeper than this is refused rather than followed.
-const MAX_DEPTH: usize = 2048;
+/// Nesting deeper than this is refused rather than followed. Office markup
+/// nests a few dozen levels at most, tables inside tables included.
+pub const MAX_DEPTH: usize = 256;
+
+/// The transitional form of a namespace URI. A strict-conformance package
+/// (ISO/IEC 29500 Strict) names the same vocabularies under
+/// `http://purl.oclc.org/ooxml/<area>/<name>`, where the transitional form is
+/// `http://schemas.openxmlformats.org/<area>/2006/<name>`. Every other URI
+/// is returned as it is.
+pub fn transitional_uri(uri: &str) -> std::borrow::Cow<'_, str> {
+    match uri
+        .strip_prefix(super::ns::STRICT_PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+    {
+        Some((area, name)) => {
+            std::borrow::Cow::Owned(format!("http://schemas.openxmlformats.org/{area}/2006/{name}"))
+        },
+        None => std::borrow::Cow::Borrowed(uri),
+    }
+}
 
 /// Index of an element inside an [`XmlDoc`].
 pub type ElemId = u32;
@@ -57,6 +75,11 @@ pub struct XmlDoc {
     decls: Vec<(Range<u32>, u32)>,
     uris: Vec<String>,
     root: u32,
+    /// Whether a strict-conformance namespace was declared in the part.
+    strict: bool,
+    /// Per element, its position among the siblings that share its local
+    /// name. Filled on first use, in one pass over the part.
+    ordinals: std::sync::OnceLock<Vec<u32>>,
 }
 
 fn bad(message: impl Into<String>) -> A11yError {
@@ -185,6 +208,8 @@ impl XmlDoc {
                 "http://www.w3.org/XML/1998/namespace".to_string(),
             ],
             root: NONE,
+            strict: false,
+            ordinals: std::sync::OnceLock::new(),
         };
         let src = std::mem::take(&mut doc.src);
         let b = src.as_bytes();
@@ -241,6 +266,14 @@ impl XmlDoc {
     }
 
     fn intern(&mut self, uri: &str) -> u32 {
+        // A strict URI is held as its transitional form, so every reader asks
+        // for one namespace whichever conformance class the file is in. The
+        // source text is untouched.
+        let mapped = transitional_uri(uri);
+        if matches!(mapped, std::borrow::Cow::Owned(_)) {
+            self.strict = true;
+        }
+        let uri = mapped.as_ref();
         if let Some(pos) = self.uris.iter().position(|u| u == uri) {
             return pos as u32;
         }
@@ -634,17 +667,36 @@ impl XmlDoc {
         }
     }
 
+    /// Whether the part declares a strict-conformance namespace.
+    pub fn is_strict(&self) -> bool {
+        self.strict
+    }
+
     /// Position of an element among its parent's children with the same
-    /// namespace and local name, counted from zero.
+    /// local name, counted from zero. The namespace is left out on purpose:
+    /// a locator step carries the local name only, so [`XmlDoc::resolve`]
+    /// must count the same siblings this does.
     pub fn ordinal(&self, e: ElemId) -> usize {
-        let Some(parent) = self.parent(e) else {
-            return 0;
-        };
-        let (ns, local) = (self.ns(e), self.local(e));
-        self.children(parent)
-            .take_while(|c| *c != e)
-            .filter(|c| self.is(*c, ns, local))
-            .count()
+        self.ordinals.get_or_init(|| self.count_ordinals())[e as usize] as usize
+    }
+
+    /// One pass over every parent: each child gets the number of earlier
+    /// siblings with its local name.
+    fn count_ordinals(&self) -> Vec<u32> {
+        let mut out = vec![0u32; self.elems.len()];
+        let mut seen: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+        for parent in 0..self.elems.len() as u32 {
+            if self.elems[parent as usize].first_child == NONE {
+                continue;
+            }
+            seen.clear();
+            for child in self.children(parent) {
+                let count = seen.entry(self.local(child)).or_insert(0);
+                out[child as usize] = *count;
+                *count += 1;
+            }
+        }
+        out
     }
 
     /// A structural locator from the root to the element, one
@@ -971,6 +1023,36 @@ impl<'a> XmlEdit<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_locator_finds_its_element_among_siblings_of_another_namespace() {
+        let doc = XmlDoc::parse(
+            br#"<r xmlns:a="urn:one" xmlns:b="urn:two"><a:x n="0"/><b:x n="1"/><a:x n="2"/><b:y/><a:x n="3"/></r>"#,
+        )
+        .unwrap();
+        for e in doc.descendants(doc.root()) {
+            let locator = doc.locator(e);
+            assert_eq!(doc.resolve(&locator), Some(e), "{locator} resolved to another element");
+        }
+        let third = doc.children(doc.root()).nth(2).unwrap();
+        assert_eq!(doc.locator(third), "/r[0]/x[2]");
+    }
+
+    #[test]
+    fn a_strict_namespace_is_read_as_its_transitional_form() {
+        let doc = XmlDoc::parse(
+            br#"<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" xmlns:r="http://purl.oclc.org/ooxml/officeDocument/relationships"><w:body r:id="rId1"/></w:document>"#,
+        )
+        .unwrap();
+        assert!(doc.is_strict());
+        let body = doc
+            .child(doc.root(), crate::ns::W, "body")
+            .expect("the body is found under the transitional URI");
+        assert_eq!(doc.attr(body, crate::ns::R, "id").as_deref(), Some("rId1"));
+        assert!(doc.source().contains("purl.oclc.org"), "the source text is not rewritten");
+        let plain = XmlDoc::parse(br#"<a xmlns="urn:x"/>"#).unwrap();
+        assert!(!plain.is_strict());
+    }
 
     const W: &str = "urn:w";
     const X: &str = "urn:ext";

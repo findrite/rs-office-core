@@ -225,12 +225,61 @@ impl Session {
         Ok(())
     }
 
+    /// Why this document is never rewritten, when it is not. Checking is
+    /// unaffected.
+    pub fn write_block(&self) -> Option<(Code, &'static str)> {
+        if self.current.is_signed() {
+            Some((
+                Code::OperationBlocked,
+                "the document is digitally signed; any change would invalidate the signature, so none is made",
+            ))
+        } else if self.current.is_strict() {
+            Some((
+                Code::OperationUnsupported,
+                "the document is in the strict conformance class (ISO/IEC 29500 Strict); it is read and checked, but corrected copies are not written for it",
+            ))
+        } else {
+            None
+        }
+    }
+
+    /// Find where a source reference recorded against another snapshot (an
+    /// earlier revision, or the file a live editor exported) is in this one.
+    /// A unique native id decides first; then content, and only when exactly
+    /// one node has it. Position decides between objects with the same
+    /// content only when `recorded_package_hash` is the hash of this very
+    /// package: in any other file the same place may hold the other twin.
+    pub fn relocate(&self, source: &SourceRef, recorded_package_hash: Option<&str>) -> Relocation {
+        relocate(&self.snapshot, source, recorded_package_hash)
+    }
+
     /// Apply a change set. The call fails when the set as a whole is not
     /// admissible: wrong schema, another document, a stale base. Otherwise it
     /// returns a result that says, per operation, whether it was applied or
     /// why not, and whether anything was committed.
     pub fn apply(&mut self, set: &ChangeSet) -> Result<PatchResult> {
         self.admit(set)?;
+        if let Some((code, reason)) = self.write_block() {
+            let results = set
+                .operations
+                .iter()
+                .map(|op| OperationResult {
+                    operation_id: op.operation_id.clone(),
+                    kind: op.kind.clone(),
+                    target_id: op.target_id.clone(),
+                    status: "rejected".to_string(),
+                    code: Some(code),
+                    reason: Some(reason.to_string()),
+                    parts: Vec::new(),
+                    changes_rendering: false,
+                    before: None,
+                    observed: None,
+                    verified: None,
+                })
+                .collect();
+            let base = self.current.clone();
+            return Ok(self.result(&base, false, self.revision, results, Invalidation::default()));
+        }
         let base = self.current.clone();
         let mut staged = Staged::new(&self.current, &self.snapshot);
         let mut results: Vec<OperationResult> = Vec::new();
@@ -286,8 +335,10 @@ impl Session {
         }
         let staged_package = staged.package;
         let next_revision = self.revision + 1;
+        // Damage the file arrived with is not this change's doing and does
+        // not stop it; damage the change would add does.
         let verdict = staged_package
-            .validate()
+            .validate_against(&base)
             .and_then(|()| extract::snapshot(&staged_package, &self.document_id, next_revision));
         let snapshot = match verdict {
             Ok(snapshot) => snapshot,
@@ -659,4 +710,74 @@ fn restore_parts(restores: &[Restore]) -> Vec<String> {
     parts.sort();
     parts.dedup();
     parts
+}
+
+/// See [`Session::relocate`].
+pub fn relocate(
+    snapshot: &DocumentSnapshot,
+    source: &SourceRef,
+    recorded_package_hash: Option<&str>,
+) -> Relocation {
+    let same_package = recorded_package_hash == Some(snapshot.package_hash.as_str());
+    let hit = |status: &str, node: &Node, by: &str| Relocation {
+        status: status.to_string(),
+        node_id: Some(node.id.clone()),
+        candidates: Vec::new(),
+        matched_by: Some(by.to_string()),
+    };
+    let in_part: Vec<&Node> = snapshot
+        .nodes
+        .iter()
+        .filter(|n| n.source.part == source.part)
+        .collect();
+    if let (Some(id), true) = (source.native_id.as_deref(), source.native_id_unique) {
+        let same: Vec<&Node> = in_part
+            .iter()
+            .copied()
+            .filter(|n| {
+                n.source.native_id.as_deref() == Some(id)
+                    && n.source.native_id_kind == source.native_id_kind
+                    && n.source.native_id_unique
+            })
+            .collect();
+        if let [node] = same[..] {
+            let status = if node.source.fingerprint != source.fingerprint {
+                "changed"
+            } else if node.source.locator == source.locator {
+                "exact"
+            } else {
+                "moved"
+            };
+            return hit(status, node, "nativeId");
+        }
+    }
+    let at_place = in_part
+        .iter()
+        .find(|n| n.source.locator == source.locator && n.source.fingerprint == source.fingerprint);
+    if let (true, Some(node)) = (same_package, at_place) {
+        return hit("exact", node, "locator+fingerprint");
+    }
+    let alike: Vec<&Node> = in_part
+        .iter()
+        .copied()
+        .filter(|n| n.source.fingerprint == source.fingerprint)
+        .collect();
+    match alike[..] {
+        [] => Relocation {
+            status: "missing".to_string(),
+            node_id: None,
+            candidates: Vec::new(),
+            matched_by: None,
+        },
+        [node] if node.source.locator == source.locator => {
+            hit("exact", node, "locator+fingerprint")
+        },
+        [node] => hit("moved", node, "fingerprint"),
+        _ => Relocation {
+            status: "ambiguous".to_string(),
+            node_id: None,
+            candidates: alike.iter().map(|n| n.id.clone()).collect(),
+            matched_by: Some("fingerprint".to_string()),
+        },
+    }
 }

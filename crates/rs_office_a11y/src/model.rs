@@ -653,8 +653,36 @@ pub struct Operation {
     /// if the file no longer matches it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<Value>,
+    /// The fingerprint the requester recorded for the target
+    /// (`SourceRef::fingerprint`). When present and different from the
+    /// target's fingerprint now, the operation is refused as stale: the id
+    /// still resolves, but to content the requester never saw.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_fingerprint: Option<String>,
     #[serde(default)]
     pub value: Value,
+}
+
+/// Where a source reference recorded earlier, or by another reader of the
+/// same document, is in this revision.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Relocation {
+    /// `exact`: same place, same content. `moved`: one object with this
+    /// identity or content, at another place. `changed`: the object is
+    /// there by its unique native id but its content differs. `ambiguous`:
+    /// several objects answer and nothing tells them apart. `missing`: none.
+    pub status: String,
+    /// The node, for `exact`, `moved` and `changed` only. A write may be
+    /// aimed at it for `exact` and `moved`; never for the other three.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
+    /// Every node that answered, for `ambiguous`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<String>,
+    /// What decided it: `nativeId`, `locator+fingerprint` or `fingerprint`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched_by: Option<String>,
 }
 
 impl Operation {
@@ -665,6 +693,7 @@ impl Operation {
             kind: kind.to_string(),
             target_id: target.map(str::to_string),
             expected,
+            expected_fingerprint: None,
             value,
         }
     }
