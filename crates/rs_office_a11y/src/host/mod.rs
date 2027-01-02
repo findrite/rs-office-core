@@ -216,6 +216,9 @@ pub enum Node {
         text: String,
         /// Where it leads.
         url: String,
+        /// The link's ScreenTip, where the host gives it. Named in the finding; never counts as link text.
+        #[serde(default, rename = "screenTip")]
+        screen_tip: Option<String>,
     },
     /// A worksheet.
     #[serde(rename_all = "camelCase")]

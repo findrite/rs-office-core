@@ -109,8 +109,8 @@ const LINKS: Rule = Rule {
     title: "Link text says where the link goes",
     description: "Hyperlinks have text, and the text is not a bare address or a phrase such as 'click here'.",
     wcag: &[("2.4.4", "Link Purpose (In Context)", "requirement")],
-    fixes: &["set_hyperlink_tooltip"],
-    limitation: Some("Links made with HYPERLINK field codes are not read."),
+    fixes: &[],
+    limitation: Some("Links made with HYPERLINK field codes are not read. A ScreenTip is named in the finding and does not count as link text."),
 };
 const TITLE: Rule = Rule {
     id: "docx.metadata.title",
@@ -644,15 +644,13 @@ pub(super) fn run(ctx: &mut Ctx) {
                 if definite { Outcome::Fail } else { Outcome::NeedsReview },
                 Severity::Warning,
                 "Link text does not describe its destination",
-                format!("The link text is \"{text}\": {why}. Destination: {}.", link.semantics.link_target.as_deref().unwrap_or("unknown")),
-                vec![Evidence::new("link.text", text, 1.0)],
-                FixInfo {
-                    fixability: Fixability::NeedsInput,
-                    operations: vec![op("set_hyperlink_tooltip", Some(link), json!({"tooltip": link.semantics.title}), json!({"tooltip": ""}))],
-                    inputs: vec![fix_input("value.tooltip", "ScreenTip", "text")],
-                    note: Some("A ScreenTip adds a description; rewriting the visible link text is done in the authoring application.".to_string()),
-                    changes_rendering: false,
-                },
+                format!(
+                    "The link text is \"{text}\": {why}. Destination: {}.{}",
+                    link.semantics.link_target.as_deref().unwrap_or("unknown"),
+                    screen_tip_note(link)
+                ),
+                link_evidence(link, text),
+                FixInfo::manual("Rewrite the link text in the authoring application. A ScreenTip does not count as link text."),
             ),
             None => ctx.pass(&LINKS, Some(link), "The link has descriptive text"),
         }

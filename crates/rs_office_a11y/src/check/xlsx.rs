@@ -59,10 +59,10 @@ const LINKS: Rule = Rule {
     id: "xlsx.link.text",
     version: 1,
     title: "Hyperlinks are understandable",
-    description: "A hyperlink cell has text, and a link shown as a bare address has a ScreenTip.",
+    description: "A hyperlink cell has text, and the text is not a bare address or a phrase such as 'click here'.",
     wcag: &[("2.4.4", "Link Purpose (In Context)", "requirement")],
-    fixes: &["set_hyperlink_tooltip"],
-    limitation: None,
+    fixes: &[],
+    limitation: Some("A ScreenTip is named in the finding and does not count as link text."),
 };
 const TITLE: Rule = Rule {
     id: "xlsx.metadata.title",
@@ -247,13 +247,7 @@ pub(super) fn run(ctx: &mut Ctx) {
     ctx.rule(&LINKS);
     for link in snap.nodes.iter().filter(|n| n.kind == NodeKind::Hyperlink) {
         let text = link.text.as_deref().unwrap_or("");
-        let has_tip = link
-            .semantics
-            .title
-            .as_deref()
-            .is_some_and(|t| !t.trim().is_empty());
         match weak_link_text(text) {
-            Some(_) if has_tip => ctx.pass(&LINKS, Some(link), "The link has a ScreenTip"),
             Some((why, definite)) => ctx.report(
                 &LINKS,
                 Some(link),
@@ -265,22 +259,12 @@ pub(super) fn run(ctx: &mut Ctx) {
                 Severity::Warning,
                 "The hyperlink does not describe its destination",
                 format!(
-                    "The cell shows \"{text}\": {why}. Destination: {}.",
-                    link.semantics.link_target.as_deref().unwrap_or("unknown")
+                    "The cell shows \"{text}\": {why}. Destination: {}.{}",
+                    link.semantics.link_target.as_deref().unwrap_or("unknown"),
+                    screen_tip_note(link)
                 ),
-                vec![Evidence::new("link.text", text, 1.0)],
-                FixInfo {
-                    fixability: Fixability::NeedsInput,
-                    operations: vec![op(
-                        "set_hyperlink_tooltip",
-                        Some(link),
-                        json!({"tooltip": link.semantics.title}),
-                        json!({"tooltip": ""}),
-                    )],
-                    inputs: vec![fix_input("value.tooltip", "ScreenTip", "text")],
-                    note: None,
-                    changes_rendering: false,
-                },
+                link_evidence(link, text),
+                FixInfo::manual("Rewrite the text the cell shows in the authoring application. A ScreenTip does not count as link text."),
             ),
             None => ctx.pass(&LINKS, Some(link), "The link has descriptive text"),
         }

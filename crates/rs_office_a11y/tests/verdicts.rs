@@ -1483,18 +1483,29 @@ fn xlsx_link_text_fails_a_link_that_does_not_say_where_it_goes() {
             .contains("https://example.org/report-2026")
     );
 
-    // A bare address: a question until it has a ScreenTip, which is the fix.
+    // A bare address is a question, and a ScreenTip does not answer it: it
+    // is named in the finding and the text still has to be rewritten by hand.
     let address = "https://example.org/report-2026";
     let report = check(address, "");
     let finding = one(&report, rule, Outcome::NeedsReview);
-    assert_eq!(finding.fix.operations[0].kind, "set_hyperlink_tooltip");
-    passes(
-        &fixed(&book(address, ""), finding, json!({"tooltip": "The 2026 annual report"})),
-        rule,
+    assert!(finding.fix.operations.is_empty());
+    assert!(!finding.explanation.contains("ScreenTip"));
+    let report = check(address, r#" tooltip="The 2026 annual report""#);
+    let finding = one(&report, rule, Outcome::NeedsReview);
+    assert!(finding.fix.operations.is_empty());
+    assert!(
+        finding
+            .explanation
+            .contains(r#"It has the ScreenTip "The 2026 annual report", which does not count as link text."#)
     );
-    passes(&check(address, r#" tooltip="The 2026 annual report""#), rule);
+    assert!(finding.evidence.iter().any(|e| e.rule == "link.screenTip"));
+    let report = check("click here", r#" tooltip="The 2026 annual report""#);
+    assert!(one(&report, rule, Outcome::Fail).explanation.contains("ScreenTip"));
     // A ScreenTip of white space is none.
-    one(&check(address, r#" tooltip="  ""#), rule, Outcome::NeedsReview);
+    let report = check(address, r#" tooltip="  ""#);
+    assert!(!one(&report, rule, Outcome::NeedsReview).explanation.contains("ScreenTip"));
+    // Descriptive text passes with or without one.
+    passes(&check("The 2026 annual report", r#" tooltip="Opens in the browser""#), rule);
 
     passes(&check("The 2026 annual report", ""), rule);
 

@@ -269,8 +269,9 @@ pub(super) fn run(ctx: &mut Ctx) {
                     Severity::Warning,
                     "Link text does not describe its destination",
                     format!(
-                        "The link text is \"{text}\": {why}. Destination: {}.",
-                        link["target"].as_str().unwrap_or("unknown")
+                        "The link text is \"{text}\": {why}. Destination: {}.{}",
+                        link["target"].as_str().unwrap_or("unknown"),
+                        screen_tip_sentence(link["tooltip"].as_str())
                     ),
                     vec![Evidence::new("link.text", text, 1.0)],
                     FixInfo::manual("Rewrite the link text in the authoring application."),

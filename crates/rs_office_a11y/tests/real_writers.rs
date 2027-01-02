@@ -231,27 +231,27 @@ fn the_colours_openpyxl_wrote_are_judged_as_written_and_a_title_changes_none_of_
 }
 
 #[test]
-fn a_bare_address_openpyxl_wrote_as_a_link_gets_a_screentip() {
-    let after = fix_and_validate(
-        "openpyxl-links.xlsx",
-        &[
-            ("xlsx.link.text", Outcome::NeedsReview, "xl/worksheets/sheet1.xml#link:A1"),
-            ("xlsx.link.text", Outcome::Fail, "xl/worksheets/sheet1.xml#link:A3"),
-            ("xlsx.metadata.title", Outcome::Fail, ""),
-        ],
-        ("xlsx.link.text", "xl/worksheets/sheet1.xml#link:A1"),
-        json!({"tooltip": "The 2026 annual report"}),
-        &["xl/worksheets/sheet1.xml"],
-    );
-    // Four links: the one fixed, the one openpyxl wrote a ScreenTip for, and
-    // the one with descriptive text pass; "click here" still fails.
-    let links: Vec<Outcome> = after
+fn a_screentip_openpyxl_wrote_is_named_and_does_not_count_as_link_text() {
+    let opened = Session::open(&real("openpyxl-links.xlsx"), None).unwrap();
+    assert_eq!(opened.package().problems(), vec![], "sound as written");
+    let report = opened.check();
+    // Four links: two bare addresses (one with a ScreenTip), "click here",
+    // and one with descriptive text, which is the only one that passes.
+    let links: Vec<(Outcome, bool, bool)> = report
         .findings
         .iter()
         .filter(|f| f.rule_id == "xlsx.link.text")
-        .map(|f| f.outcome)
+        .map(|f| (f.outcome, f.explanation.contains("ScreenTip"), f.fix.operations.is_empty()))
         .collect();
-    assert_eq!(links, [Outcome::Pass, Outcome::Pass, Outcome::Fail, Outcome::Pass]);
+    assert_eq!(
+        links,
+        [
+            (Outcome::NeedsReview, false, true),
+            (Outcome::NeedsReview, true, true),
+            (Outcome::Fail, false, true),
+            (Outcome::Pass, false, true),
+        ]
+    );
     // The cell comment is legacy VML: kept as it was, and said to be unread.
     let session = Session::open(&real("openpyxl-links.xlsx"), None).unwrap();
     assert!(

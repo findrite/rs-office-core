@@ -40,3 +40,7 @@ keeps each file as the engine saved it after its fix. On 2 January 2027 all
 five were loaded again with `openpyxl.load_workbook`, which read the new title,
 ScreenTip and sheet name and still found the table and the chart. That was a
 check by hand, not a test: the tests do not need Python.
+
+Since then the link rule no longer takes a ScreenTip for link text, so the
+links workbook is only read and checked, not fixed: its ScreenTip is named in
+the finding and the finding stays.

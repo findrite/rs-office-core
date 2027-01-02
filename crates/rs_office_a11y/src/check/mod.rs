@@ -467,6 +467,29 @@ const GENERIC_LINK_TEXT: &[&str] = &[
     "download",
 ];
 
+/// A sentence naming a ScreenTip, for a finding on link text; empty when there is none.
+/// A ScreenTip shows on hover and is not reliably read out, so it never counts as link text.
+pub fn screen_tip_sentence(tip: Option<&str>) -> String {
+    match tip.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(tip) => format!(" It has the ScreenTip \"{tip}\", which does not count as link text."),
+        None => String::new(),
+    }
+}
+
+/// [`screen_tip_sentence`] for a hyperlink node.
+pub fn screen_tip_note(link: &Node) -> String {
+    screen_tip_sentence(link.semantics.title.as_deref())
+}
+
+/// The evidence of a finding on link text: the text, and the ScreenTip when there is one.
+pub fn link_evidence(link: &Node, text: &str) -> Vec<Evidence> {
+    let mut out = vec![Evidence::new("link.text", text, 1.0)];
+    if let Some(tip) = link.semantics.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        out.push(Evidence::new("link.screenTip", tip, 1.0));
+    }
+    out
+}
+
 /// Why a link's text does not say where it goes, when it does not.
 pub fn weak_link_text(text: &str) -> Option<(&'static str, bool)> {
     let t = text.trim();

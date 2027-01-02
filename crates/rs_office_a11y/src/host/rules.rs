@@ -1350,10 +1350,10 @@ fn link_text(ctx: &Ctx) -> Vec<Value> {
         .nodes
         .iter()
         .filter_map(|n| match n {
-            Node::Link { text, url, .. } => Some((n, text, url)),
+            Node::Link { text, url, screen_tip, .. } => Some((n, text, url, screen_tip)),
             _ => None,
         })
-        .map(|(n, raw, url)| {
+        .map(|(n, raw, url, screen_tip)| {
             let text = js::trim(raw);
             let variant = if text.is_empty() {
                 Some("empty")
@@ -1377,18 +1377,30 @@ fn link_text(ctx: &Ctx) -> Vec<Value> {
             };
             match variant {
                 None => base("pass").build(),
-                Some(variant) => Found {
-                    variant: Some(variant),
-                    fix: Some(fix(
+                Some(variant) => {
+                    // A ScreenTip never makes up for weak link text. It is named, so the author sees it was read and did not count.
+                    let tip = js::trim(screen_tip.as_deref().unwrap_or(""));
+                    let status = if strict || variant == "empty" { "fail" } else { "warning" };
+                    let mut found = base(status);
+                    if tip.is_empty() {
+                        found.variant = Some(variant);
+                    } else {
+                        found.variant = Some(match variant {
+                            "empty" => "emptyTip",
+                            "url" => "urlTip",
+                            _ => "vagueTip",
+                        });
+                        found.params = Some(json!({"text": excerpt(text, 60), "url": excerpt(url, 80), "screenTip": excerpt(tip, 60)}));
+                    }
+                    found.fix = Some(fix(
                         ctx,
                         "linkText",
                         json!(raw),
                         json!({"kind": "text", "suggestion": "", "label": msg("fields.linkText", None)}),
                         Some(n),
-                    )),
-                    ..base(if strict || variant == "empty" { "fail" } else { "warning" })
-                }
-                .build(),
+                    ));
+                    found.build()
+                },
             }
         })
         .collect()
