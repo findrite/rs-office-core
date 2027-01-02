@@ -101,5 +101,5 @@ fn a_request_that_cannot_be_read_is_an_error_with_a_code() {
     let empty = r#"{"schema":1,"host":"word","kind":"document","fileName":"a","properties":{"title":{"state":"missing"},"language":{"state":"missing"}},"nodes":[]}"#;
     assert_eq!(host::check_json(empty, caps, "A").unwrap_err().code, "INVALID_ARGUMENT");
     assert!(host::check_json(empty, caps, "AA").is_ok());
-    assert_eq!(host::rule_ids().len(), 16);
+    assert_eq!(host::rule_ids().len(), 18);
 }

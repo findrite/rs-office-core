@@ -13,11 +13,12 @@
 //! not: a value the host could not read is `unreadable` and leads to a
 //! review finding, never to a pass or a fail.
 //!
-//! The thirteen rules of [`rules`] were first written in TypeScript
+//! The rules of [`rules`] were first written in TypeScript
 //! (`prep-accessibility-engine`), which remains the fallback where
 //! WebAssembly cannot run. Both engines read the same JSON and must return
 //! the same JSON; `tests/host_parity.rs` holds them to it.
 
+pub mod coverage;
 pub mod js;
 pub mod rules;
 pub mod sheets;
@@ -119,9 +120,26 @@ pub struct Base {
     /// Place on the slide.
     #[serde(default, rename = "box")]
     pub bounds: Option<Value>,
+    /// Story the node is in when not the main text: `header`, `footer`,
+    /// `footnote` or `endnote`. Absent, empty or `body` for the main text.
+    #[serde(default)]
+    pub story: Option<String>,
+    /// Document tab the node is in: the host's tab id.
+    #[serde(default)]
+    pub tab: Option<String>,
     /// Properties this client cannot write on this node.
     #[serde(default)]
     pub locked: Vec<String>,
+}
+
+impl Base {
+    /// Whether the node is in the main text, whose paragraphs alone make up
+    /// the document's outline.
+    pub fn in_main_text(&self) -> bool {
+        self.story
+            .as_deref()
+            .is_none_or(|s| s.is_empty() || s == "body")
+    }
 }
 
 /// One element of the open document.
@@ -301,6 +319,32 @@ pub struct Properties {
     pub language: State<String>,
 }
 
+/// How much of a text document the read reached.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Coverage {
+    /// Stories that were read.
+    #[serde(default)]
+    pub read: Vec<String>,
+    /// Stories the client could not read: nothing in them has a result.
+    #[serde(default)]
+    pub not_read: Vec<String>,
+    /// Whether changes are being tracked. Absent where the host has no such
+    /// mode.
+    #[serde(default)]
+    pub tracking: Option<State<bool>>,
+    /// Tracked changes that await review.
+    #[serde(default)]
+    pub pending_changes: Option<State<f64>>,
+    /// Comments, whose words are not checked.
+    #[serde(default)]
+    pub comments: Option<State<f64>>,
+    /// Document tabs that were read; unreadable when the host could not list
+    /// them.
+    #[serde(default)]
+    pub tabs: Option<State<f64>>,
+}
+
 /// What a live editor reports about its open document.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -321,6 +365,9 @@ pub struct StructureDoc {
     /// Slides, for a presentation.
     #[serde(default)]
     pub slides: Vec<SlideInfo>,
+    /// How much of the document was read, when the adapter says.
+    #[serde(default)]
+    pub coverage: Option<Coverage>,
 }
 
 /// What this host and client can write.

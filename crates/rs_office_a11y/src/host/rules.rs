@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value, json};
 
 use super::js::{self, Pattern};
-use super::{BoxPt, Ctx, Node, SlideElement, SlideInfo, State, TextRun, sheets};
+use super::{BoxPt, Ctx, Node, SlideElement, SlideInfo, State, TextRun, coverage, sheets};
 
 /// A rule: its id and the function that runs it.
 pub type Rule = (&'static str, fn(&Ctx) -> Vec<Value>);
@@ -31,6 +31,8 @@ pub const RULES: &[Rule] = &[
     ("sheet-name", sheets::sheet_name),
     ("sheet-structure", sheets::sheet_structure),
     ("sheet-coverage", sheets::sheet_coverage),
+    ("story-coverage", coverage::story_coverage),
+    ("tracked-changes", coverage::tracked_changes),
 ];
 
 macro_rules! pattern {
@@ -212,6 +214,8 @@ pub(crate) fn anchor_key(anchor: &Value) -> String {
     let get = |k: &str| anchor.get(k).filter(|v| !v.is_null());
     [
         key_part(get("kind")),
+        key_part(get("tab")),
+        key_part(get("story")),
         key_part(get("slideId")),
         key_part(get("sheetId")),
         key_part(get("id").or_else(|| get("index"))),
@@ -528,6 +532,29 @@ fn paragraphs<'a>(ctx: &'a Ctx) -> Vec<Para<'a>> {
         .collect()
 }
 
+/// The paragraphs that make up a document's outline: those of the main
+/// text, one flow for each document tab. A header, footer or note repeats
+/// or annotates the text; its paragraphs are neither headings of the
+/// document nor its lists.
+fn main_text<'a>(ctx: &'a Ctx) -> Vec<Vec<Para<'a>>> {
+    let mut flows: Vec<Vec<Para<'a>>> = Vec::new();
+    let mut tab: Option<&str> = None;
+    for p in paragraphs(ctx) {
+        let base = p.node.base();
+        if !base.in_main_text() {
+            continue;
+        }
+        if flows.is_empty() || base.tab.as_deref() != tab {
+            flows.push(Vec::new());
+        }
+        tab = base.tab.as_deref();
+        if let Some(flow) = flows.last_mut() {
+            flow.push(p);
+        }
+    }
+    flows
+}
+
 fn anchor_of(node: &Node) -> Value {
     node.base().anchor.clone()
 }
@@ -584,66 +611,74 @@ fn body_size(all: &[&Para]) -> f64 {
 }
 
 fn fake_heading(ctx: &Ctx) -> Vec<Value> {
-    let every = paragraphs(ctx);
-    let all: Vec<&Para> = every.iter().filter(|p| !js::blank(p.text)).collect();
-    let body = body_size(&all);
+    let every = main_text(ctx);
+    let flows: Vec<Vec<&Para>> = every
+        .iter()
+        .map(|flow| flow.iter().filter(|p| !js::blank(p.text)).collect())
+        .collect();
+    let body = body_size(&flows.concat());
     let mut out = Vec::new();
-    let mut previous = 0.0;
-    for (i, p) in all.iter().enumerate() {
-        if p.level != 0.0 {
-            previous = p.level;
-        }
-        if p.role != "body" || p.in_list || p.in_table {
-            continue;
-        }
-        let text = js::trim(p.text);
-        let Some(next) = all.get(i + 1) else {
-            continue;
-        };
-        if js::len(text) > MAX_HEADING_CHARS || ends_like_a_sentence().test(text) || next.in_table {
-            continue;
-        }
-        let size = size_of(p);
-        let larger = size.is_some_and(|s| s >= body * 1.2);
-        if !larger && !is_bold(p) {
-            continue;
-        }
-        // A heading introduces something plainer than itself.
-        if next.role == "body"
-            && is_bold(next) == is_bold(p)
-            && size_of(next).unwrap_or(body) >= size.unwrap_or(body)
-        {
-            continue;
-        }
-        let suggested = if previous == 0.0 {
-            1.0
-        } else if previous == 1.0 {
-            2.0
-        } else {
-            previous
-        };
-        out.push(
-            Found {
-                node: Some(p.node),
-                params: Some(
-                    json!({"text": excerpt(text, 60), "size": size.map_or(json!(""), num)}),
-                ),
-                fix: Some(heading_fix(ctx, p, suggested)),
-                ..Found::new("fake-heading", "structure", sc_info(), "fail", anchor_of(p.node))
+    for all in &flows {
+        let mut previous = 0.0;
+        for (i, p) in all.iter().enumerate() {
+            if p.level != 0.0 {
+                previous = p.level;
             }
-            .build(),
-        );
-        previous = suggested;
+            if p.role != "body" || p.in_list || p.in_table {
+                continue;
+            }
+            let text = js::trim(p.text);
+            let Some(next) = all.get(i + 1) else {
+                continue;
+            };
+            if js::len(text) > MAX_HEADING_CHARS
+                || ends_like_a_sentence().test(text)
+                || next.in_table
+            {
+                continue;
+            }
+            let size = size_of(p);
+            let larger = size.is_some_and(|s| s >= body * 1.2);
+            if !larger && !is_bold(p) {
+                continue;
+            }
+            // A heading introduces something plainer than itself.
+            if next.role == "body"
+                && is_bold(next) == is_bold(p)
+                && size_of(next).unwrap_or(body) >= size.unwrap_or(body)
+            {
+                continue;
+            }
+            let suggested = if previous == 0.0 {
+                1.0
+            } else if previous == 1.0 {
+                2.0
+            } else {
+                previous
+            };
+            out.push(
+                Found {
+                    node: Some(p.node),
+                    params: Some(
+                        json!({"text": excerpt(text, 60), "size": size.map_or(json!(""), num)}),
+                    ),
+                    fix: Some(heading_fix(ctx, p, suggested)),
+                    ..Found::new("fake-heading", "structure", sc_info(), "fail", anchor_of(p.node))
+                }
+                .build(),
+            );
+            previous = suggested;
+        }
     }
     out
 }
 
 fn heading_levels(ctx: &Ctx) -> Vec<Value> {
-    let mut previous = 0.0;
-    paragraphs(ctx)
-        .iter()
-        .filter(|p| p.level != 0.0 && !js::blank(p.text))
-        .map(|p| {
+    let mut out = Vec::new();
+    // Each tab has an outline of its own.
+    for flow in main_text(ctx) {
+        let mut previous = 0.0;
+        for p in flow.iter().filter(|p| p.level != 0.0 && !js::blank(p.text)) {
             let skipped = p.level > previous + 1.0;
             let params = Some(json!({
                 "text": excerpt(p.text, 60), "level": num(p.level), "previous": num(previous), "expected": num(previous + 1.0),
@@ -653,7 +688,7 @@ fn heading_levels(ctx: &Ctx) -> Vec<Value> {
                 params: params.clone(),
                 ..Found::new("heading-levels", "structure", sc_info(), status, anchor_of(p.node))
             };
-            let result = if skipped {
+            out.push(if skipped {
                 Found {
                     variant: Some(if previous != 0.0 { "warning" } else { "first" }),
                     fix: Some(heading_fix(ctx, p, previous + 1.0)),
@@ -662,18 +697,18 @@ fn heading_levels(ctx: &Ctx) -> Vec<Value> {
                 .build()
             } else {
                 base("pass").build()
-            };
+            });
             previous = p.level;
-            result
-        })
-        .collect()
+        }
+    }
+    out
 }
 
 fn no_headings(ctx: &Ctx) -> Vec<Value> {
     if ctx.doc.kind != "document" {
         return Vec::new();
     }
-    let all = paragraphs(ctx);
+    let all: Vec<Para> = main_text(ctx).into_iter().flatten().collect();
     let words: usize = all.iter().map(|p| js::words(p.text)).sum();
     if words <= LONG_DOCUMENT_WORDS {
         return Vec::new();
@@ -709,52 +744,55 @@ pub fn list_marker(text: &str) -> Option<&'static str> {
 }
 
 fn typed_list(ctx: &Ctx) -> Vec<Value> {
-    let all = paragraphs(ctx);
     let kind_of = |p: Option<&Para>| {
         p.filter(|p| !p.in_list && p.level == 0.0)
             .and_then(|p| list_marker(p.text))
     };
     let mut out = Vec::new();
-    let mut i = 0;
-    while i < all.len() {
-        let kind = kind_of(all.get(i));
-        let mut end = i + 1;
-        while kind.is_some()
-            && kind_of(all.get(end)) == kind
-            && all[end].in_table == all[i].in_table
-        {
-            end += 1;
-        }
-        let items = &all[i..end];
-        if let (Some(kind), true) = (kind, items.len() > 1) {
-            let first = &items[0];
-            let mut anchor = anchor_of(first.node);
-            if let Some(map) = anchor.as_object_mut() {
-                map.insert("span".into(), json!(items.len()));
-                map.insert(
-                    "hash".into(),
-                    json!(js::content_hash(
-                        std::iter::once("list").chain(items.iter().map(|p| p.text))
-                    )),
+    for all in main_text(ctx) {
+        let mut i = 0;
+        while i < all.len() {
+            let kind = kind_of(all.get(i));
+            let mut end = i + 1;
+            while kind.is_some()
+                && kind_of(all.get(end)) == kind
+                && all[end].in_table == all[i].in_table
+            {
+                end += 1;
+            }
+            let items = &all[i..end];
+            if let (Some(kind), true) = (kind, items.len() > 1) {
+                let first = &items[0];
+                let mut anchor = anchor_of(first.node);
+                if let Some(map) = anchor.as_object_mut() {
+                    map.insert("span".into(), json!(items.len()));
+                    map.insert(
+                        "hash".into(),
+                        json!(js::content_hash(
+                            std::iter::once("list").chain(items.iter().map(|p| p.text))
+                        )),
+                    );
+                }
+                out.push(
+                    Found {
+                        node: Some(first.node),
+                        params: Some(
+                            json!({"count": items.len(), "text": excerpt(first.text, 60)}),
+                        ),
+                        fix: Some(fix(
+                            ctx,
+                            "list",
+                            Value::Null,
+                            json!({"kind": "confirm", "value": kind, "label": msg(&format!("actions.list.{kind}"), None)}),
+                            Some(first.node),
+                        )),
+                        ..Found::new("typed-list", "structure", sc_info(), "warning", anchor)
+                    }
+                    .build(),
                 );
             }
-            out.push(
-                Found {
-                    node: Some(first.node),
-                    params: Some(json!({"count": items.len(), "text": excerpt(first.text, 60)})),
-                    fix: Some(fix(
-                        ctx,
-                        "list",
-                        Value::Null,
-                        json!({"kind": "confirm", "value": kind, "label": msg(&format!("actions.list.{kind}"), None)}),
-                        Some(first.node),
-                    )),
-                    ..Found::new("typed-list", "structure", sc_info(), "warning", anchor)
-                }
-                .build(),
-            );
+            i = end;
         }
-        i = end;
     }
     out
 }
