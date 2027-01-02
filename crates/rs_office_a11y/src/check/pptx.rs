@@ -453,7 +453,8 @@ fn reading_order(ctx: &mut Ctx, slide: &Node) {
         return;
     }
     let height = slide.context.frame_emu.map_or(6_858_000, |f| f[3]).max(1);
-    let band = height / 12;
+    // A slide shorter than twelve units still has bands of one unit.
+    let band = (height / 12).max(1);
     let mut visual: Vec<&Node> = order.clone();
     visual.sort_by_key(|n| {
         let f = n.context.frame_emu.unwrap_or([0; 4]);

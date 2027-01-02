@@ -536,3 +536,259 @@ fn profile_open_times() {
         );
     }
 }
+
+const T_P: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+const T_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PPTX_CT: &str = r#"<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#;
+
+/// A one-slide deck of the given slide size whose shape tree is `shapes`.
+fn pptx_of(slide_size: &str, shapes: &str) -> Vec<u8> {
+    let slide = format!(
+        r#"<p:sld xmlns:p="{T_P}" xmlns:a="{T_A}" xmlns:r="{T_REL}"><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld></p:sld>"#
+    );
+    zip(&[
+        ("[Content_Types].xml", format!("{CT}{PPTX_CT}</Types>").into_bytes()),
+        ("_rels/.rels", rels(T_REL, &[("rId1", "officeDocument", "ppt/presentation.xml")])),
+        ("ppt/presentation.xml", format!(r#"<p:presentation xmlns:p="{T_P}" xmlns:r="{T_REL}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>{slide_size}</p:presentation>"#).into_bytes()),
+        ("ppt/_rels/presentation.xml.rels", rels(T_REL, &[("rId1", "slide", "slides/slide1.xml")])),
+        ("ppt/slides/slide1.xml", slide.into_bytes()),
+    ])
+}
+
+fn pptx_box(id: u32, frame: &str) -> String {
+    format!(
+        r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Box {id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>{frame}</a:xfrm><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:rPr><a:t>Words {id}</a:t></a:r></a:p></p:txBody></p:sp>"#
+    )
+}
+
+/// Everything a caller asks of an opened document that reads positions.
+fn exercise(bytes: &[u8]) -> rs_office_a11y::CheckReport {
+    let session = Session::open(bytes, None).unwrap();
+    let report = session.check();
+    let _ = session.geometry();
+    let _ = session.proposals();
+    let _ = session.style_sheet();
+    let ids: Vec<String> = session
+        .snapshot()
+        .nodes
+        .iter()
+        .map(|n| n.id.clone())
+        .collect();
+    for id in &ids {
+        let _ = session.style_trace(id);
+    }
+    report
+}
+
+#[test]
+fn a_slide_too_short_to_divide_into_bands_is_checked_without_dividing_by_zero() {
+    let shapes = format!(
+        "{}{}",
+        pptx_box(2, r#"<a:off x="0" y="3"/><a:ext cx="4" cy="1"/>"#),
+        pptx_box(3, r#"<a:off x="0" y="0"/><a:ext cx="4" cy="1"/>"#)
+    );
+    let order = |size: &str| {
+        let report = exercise(&pptx_of(size, &shapes));
+        let found: Vec<Outcome> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "pptx.slide.reading-order")
+            .map(|f| f.outcome)
+            .collect();
+        assert_eq!(found.len(), 1, "{size}");
+        found[0]
+    };
+    // Three units apart on a slide a few units high, or of no height at all,
+    // is another line: the lower box is listed first.
+    for size in [
+        r#"<p:sldSz cx="9144000" cy="5"/>"#,
+        r#"<p:sldSz cx="9144000" cy="11"/>"#,
+        r#"<p:sldSz cx="0" cy="0"/>"#,
+        r#"<p:sldSz cx="-9144000" cy="-6858000"/>"#,
+    ] {
+        assert_eq!(order(size), Outcome::NeedsReview, "{size}");
+    }
+    // On a slide of the usual height they are on one line.
+    assert_eq!(order(r#"<p:sldSz cx="9144000" cy="6858000"/>"#), Outcome::Pass);
+    assert_eq!(order(""), Outcome::Pass, "no stated size is the usual size");
+}
+
+#[test]
+fn positions_at_the_edge_of_what_a_number_can_hold_are_read_without_overflow() {
+    const MAX: i64 = i64::MAX;
+    const MIN: i64 = i64::MIN;
+    let frames = [
+        format!(r#"<a:off x="{MAX}" y="{MAX}"/><a:ext cx="{MAX}" cy="{MAX}"/>"#),
+        format!(r#"<a:off x="{MIN}" y="{MIN}"/><a:ext cx="{MIN}" cy="{MIN}"/>"#),
+        format!(r#"<a:off x="{MIN}" y="{MAX}"/><a:ext cx="{MAX}" cy="{MIN}"/>"#),
+        format!(r#"<a:off x="{MAX}" y="0"/><a:ext cx="1" cy="{MAX}"/>"#),
+        r#"<a:off x="0" y="0"/><a:ext cx="0" cy="0"/>"#.to_string(),
+    ];
+    for a in &frames {
+        for b in &frames {
+            // Side by side on the slide.
+            let flat = format!("{}{}", pptx_box(2, a), pptx_box(3, b));
+            exercise(&pptx_of(r#"<p:sldSz cx="9144000" cy="6858000"/>"#, &flat));
+            // One inside a group whose own space is the other frame.
+            let child = b.replace("a:off", "a:chOff").replace("a:ext", "a:chExt");
+            let grouped = format!(
+                r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="Group 9"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm rot="{MAX}">{a}{child}</a:xfrm></p:grpSpPr>{}</p:grpSp>{}"#,
+                pptx_box(2, b),
+                pptx_box(3, a)
+            );
+            exercise(&pptx_of(&format!(r#"<p:sldSz cx="{MAX}" cy="{MAX}"/>"#), &grouped));
+        }
+    }
+}
+
+/// A workbook of one cell whose style sheet is `styles`.
+fn xlsx_of(styles: &str, sheet_body: &str) -> Vec<u8> {
+    zip(&[
+        ("[Content_Types].xml", format!(r#"{CT}{XLSX_CT}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#).into_bytes()),
+        ("_rels/.rels", rels(T_REL, &[("rId1", "officeDocument", "xl/workbook.xml")])),
+        ("xl/workbook.xml", format!(r#"<workbook xmlns="{T_S}" xmlns:r="{T_REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#).into_bytes()),
+        ("xl/_rels/workbook.xml.rels", rels(T_REL, &[("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", "styles", "styles.xml")])),
+        ("xl/worksheets/sheet1.xml", format!(r#"<worksheet xmlns="{T_S}">{sheet_body}</worksheet>"#).into_bytes()),
+        ("xl/styles.xml", format!(r#"<styleSheet xmlns="{T_S}">{styles}</styleSheet>"#).into_bytes()),
+    ])
+}
+
+#[test]
+fn a_colour_that_is_not_hex_digits_is_no_colour_and_not_a_crash() {
+    // Eight and six bytes long, as a colour is, but not eight or six
+    // characters: the third byte is the second half of a letter.
+    for colour in [
+        "aé12345",
+        "éé1234",
+        "aéaaa",
+        "éaaaa",
+        "aaaaé",
+        "１２３",
+        "+1+2+3",
+        "        ",
+    ] {
+        let styles = format!(
+            r#"<fonts count="1"><font><color rgb="{colour}"/></font></fonts><fills count="1"><fill><patternFill patternType="solid"><fgColor rgb="{colour}"/><bgColor rgb="{colour}"/></patternFill></fill></fills><borders count="1"><border><left style="thin"><color rgb="{colour}"/></left></border></borders><cellXfs count="1"><xf fontId="0" fillId="0" borderId="0"/></cellXfs>"#
+        );
+        let body = r#"<sheetData><row r="1"><c r="A1" s="0" t="inlineStr"><is><t>Total</t></is></c></row></sheetData>"#;
+        let bytes = xlsx_of(&styles, body);
+        let session = Session::open(&bytes, None).expect(colour);
+        let report = session.check();
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "xlsx.cell.contrast" || f.outcome != Outcome::Fail),
+            "{colour} was judged as a colour"
+        );
+        let _ = session.style_sheet();
+        let _ = session.style_trace_cell(0, "A1");
+        let cell = session.cell(0, "A1").expect("the cell is there");
+        assert!(!cell.props.contains_key("fontColor"), "{colour}");
+        assert!(!cell.props.contains_key("fill"), "{colour}");
+    }
+
+    // The same values where Word and PowerPoint state a colour.
+    for colour in ["aéaaa", "éaaaa", "aaaaé", "+1+2+3"] {
+        let body = format!(
+            r#"<w:p><w:pPr><w:shd w:val="clear" w:fill="{colour}"/></w:pPr><w:r><w:rPr><w:color w:val="{colour}"/><w:shd w:val="clear" w:fill="{colour}"/></w:rPr><w:t>Words</w:t></w:r></w:p>"#
+        );
+        let session = Session::open(&docx_of(&body, false, &[], &[]), None).unwrap();
+        let report = session.check();
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "docx.text.contrast" || f.outcome != Outcome::Fail),
+            "{colour} was judged as a colour in a document"
+        );
+        for id in session.snapshot().nodes.iter().map(|n| n.id.clone()) {
+            let _ = session.style_trace(&id);
+        }
+
+        let shape = format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box 2"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm><a:solidFill><a:srgbClr val="{colour}"/></a:solidFill></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"><a:solidFill><a:srgbClr val="{colour}"/></a:solidFill></a:rPr><a:t>Words</a:t></a:r></a:p></p:txBody></p:sp>"#
+        );
+        let report = exercise(&pptx_of(r#"<p:sldSz cx="9144000" cy="6858000"/>"#, &shape));
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.rule_id != "pptx.text.contrast" || f.outcome != Outcome::Fail),
+            "{colour} was judged as a colour on a slide"
+        );
+    }
+}
+
+#[test]
+fn numbers_at_the_edge_of_their_width_are_read_without_overflow() {
+    // An outline level no document has, on a paragraph and on a style.
+    for level in ["255", "254", "9", "4294967296", "-1"] {
+        let body = format!(
+            r#"<w:p><w:pPr><w:outlineLvl w:val="{level}"/></w:pPr><w:r><w:t>Annual report</w:t></w:r></w:p>"#
+        );
+        let session = Session::open(&docx_of(&body, false, &[], &[]), None).unwrap();
+        let paragraph = session
+            .snapshot()
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Paragraph)
+            .unwrap();
+        assert_eq!(paragraph.semantics.role, None, "level {level} is not a heading level");
+        let _ = session.check();
+        let _ = session.style_trace(&paragraph.id).unwrap();
+    }
+
+    // A drawing anchored past the last column and row a number can name.
+    let drawing = format!(
+        r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="{T_A}"><xdr:twoCellAnchor><xdr:from><xdr:col>4294967295</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4294967295</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>4294967295</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>4294967295</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="Shape 1"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>"#
+    );
+    let sheet = format!(
+        r#"<worksheet xmlns="{T_S}" xmlns:r="{T_REL}"><cols><col min="4294967295" max="4294967295" hidden="1"/></cols><sheetData><row r="4294967295" hidden="1"><c r="XFD1048576" t="inlineStr"><is><t>x</t></is></c></row></sheetData><mergeCells><mergeCell ref="A1:XFD1048576"/></mergeCells><drawing r:id="rId1"/></worksheet>"#
+    );
+    let bytes = zip(&[
+        ("[Content_Types].xml", format!("{CT}{XLSX_CT}</Types>").into_bytes()),
+        ("_rels/.rels", rels(T_REL, &[("rId1", "officeDocument", "xl/workbook.xml")])),
+        ("xl/workbook.xml", format!(r#"<workbook xmlns="{T_S}" xmlns:r="{T_REL}"><sheets><sheet name="Data" sheetId="4294967295" r:id="rId1"/></sheets></workbook>"#).into_bytes()),
+        ("xl/_rels/workbook.xml.rels", rels(T_REL, &[("rId1", "worksheet", "worksheets/sheet1.xml")])),
+        ("xl/worksheets/sheet1.xml", sheet.into_bytes()),
+        ("xl/worksheets/_rels/sheet1.xml.rels", rels(T_REL, &[("rId1", "drawing", "../drawings/drawing1.xml")])),
+        ("xl/drawings/drawing1.xml", drawing.into_bytes()),
+    ]);
+    let session = Session::open(&bytes, None).unwrap();
+    let shape = session
+        .snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.context.anchor_index.is_some())
+        .expect("the anchored shape is a node");
+    assert_eq!(shape.context.range.as_deref(), Some("MWLQKWV4294967296:MWLQKWV4294967296"));
+    let _ = session.check();
+    let _ = session.geometry();
+
+    // A layout key that names a cell no sheet has.
+    let evidence: rs_office_a11y::LayoutEvidence = serde_json::from_value(json!({
+        "schemaVersion": rs_office_a11y::model::SCHEMA_VERSION,
+        "renderer": "test",
+        "documentId": session.document_id(),
+        "revision": session.revision(),
+        "packageHash": session.package_hash(),
+        "layoutRevision": 1,
+        "context": {"kind": "sheet", "index": 0},
+        "units": "css-px",
+        "origin": "top-left",
+        "textOffsetEncoding": "utf16",
+        "geometryComplete": true,
+        "missingFonts": [],
+        "fragments": [
+            {"key": {"type": "cell", "sheet": 0, "row": u32::MAX, "col": u32::MAX}, "rects": [[0.0, 0.0, 1.0, 1.0]]},
+            {"key": {"type": "cell", "sheet": u64::MAX, "row": u64::MAX, "col": u64::MAX}, "rects": []},
+            {"key": {"type": "paragraph", "part": "xl/worksheets/sheet1.xml", "ordinal": u64::MAX}, "rects": []},
+            {"key": {"type": "range", "sheet": 0, "range": "A1:XFD1048576"}, "rects": []},
+        ],
+    }))
+    .expect("the evidence is of the schema");
+    let map = session.map_layout(&evidence);
+    assert_eq!(map.fragments.len(), 4);
+    assert!(map.fragments.iter().take(3).all(|f| f.node_id.is_none()));
+}

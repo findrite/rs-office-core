@@ -44,13 +44,14 @@ pub fn parse_range(range: &str) -> Option<(u32, u32, u32, u32)> {
 /// Write a zero-based `(column, row)` as an A1 reference.
 pub fn to_a1(col: u32, row: u32) -> String {
     let mut letters = Vec::new();
-    let mut n = col + 1;
+    // One wider than the argument: the last column and row have a name too.
+    let mut n = u64::from(col) + 1;
     while n > 0 {
         letters.push(b'A' + ((n - 1) % 26) as u8);
         n = (n - 1) / 26;
     }
     letters.reverse();
-    format!("{}{}", String::from_utf8_lossy(&letters), row + 1)
+    format!("{}{}", String::from_utf8_lossy(&letters), u64::from(row) + 1)
 }
 
 /// One sheet of the workbook, in workbook order.
@@ -147,14 +148,23 @@ const THEME_ORDER: &[&str] = &[
     "hlink", "folHlink",
 ];
 
+/// The colour an `rgb` attribute states, as six upper-case hex digits: the
+/// attribute holds six, or eight with the alpha first. Anything else is not
+/// a colour.
+pub fn rgb_hex(rgb: &str) -> Option<String> {
+    if !rgb.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match rgb.len() {
+        8 => Some(rgb[2..].to_uppercase()),
+        6 => Some(rgb.to_uppercase()),
+        _ => None,
+    }
+}
+
 fn color_of(doc: &XmlDoc, e: ElemId, theme: &HashMap<String, String>) -> (Option<String>, bool) {
     if let Some(rgb) = doc.attr(e, "", "rgb") {
-        let hex = if rgb.len() == 8 {
-            rgb[2..].to_uppercase()
-        } else {
-            rgb.to_uppercase()
-        };
-        return ((hex.len() == 6).then_some(hex), false);
+        return (rgb_hex(&rgb), false);
     }
     if let Some(index) = doc
         .attr(e, "", "theme")
@@ -836,6 +846,7 @@ mod tests {
         assert_eq!(parse_a1("A0"), None);
         assert_eq!(parse_a1("12"), None);
         assert_eq!(to_a1(27, 11), "AB12");
+        assert_eq!(to_a1(u32::MAX, u32::MAX), "MWLQKWV4294967296");
         assert_eq!(parse_range("B2:A1"), Some((0, 0, 1, 1)));
     }
 }

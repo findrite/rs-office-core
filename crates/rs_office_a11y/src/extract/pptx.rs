@@ -64,11 +64,14 @@ impl Space {
     };
 
     fn apply(self, f: Frame) -> Frame {
+        // A group can scale a position past what the format allows; it is
+        // held at that bound, as every position read from the file is.
+        let emu = |v: f64| (v.round() as i64).clamp(-MAX_EMU, MAX_EMU);
         [
-            (f[0] as f64 * self.sx + self.dx).round() as i64,
-            (f[1] as f64 * self.sy + self.dy).round() as i64,
-            (f[2] as f64 * self.sx).round() as i64,
-            (f[3] as f64 * self.sy).round() as i64,
+            emu(f[0] as f64 * self.sx + self.dx),
+            emu(f[1] as f64 * self.sy + self.dy),
+            emu(f[2] as f64 * self.sx),
+            emu(f[3] as f64 * self.sy),
         ]
     }
 
@@ -107,7 +110,7 @@ fn xfrm_of(doc: &XmlDoc, shape: ElemId) -> Option<ElemId> {
 fn frame_of(doc: &XmlDoc, xfrm: ElemId, off: &str, ext: &str) -> Option<Frame> {
     let o = doc.child(xfrm, ns::A, off)?;
     let e = doc.child(xfrm, ns::A, ext)?;
-    let n = |el: ElemId, a: &str| doc.attr(el, "", a).and_then(|v| v.parse::<i64>().ok());
+    let n = |el: ElemId, a: &str| doc.attr(el, "", a).and_then(|v| emu(&v));
     Some([n(o, "x")?, n(o, "y")?, n(e, "cx")?, n(e, "cy")?])
 }
 
@@ -168,11 +171,7 @@ pub fn extract(package: &Package, b: &mut Builder) -> Result<()> {
         })
     });
     let slide_size = pres.child(root, ns::P, "sldSz").map(|s| {
-        let n = |a: &str| {
-            pres.attr(s, "", a)
-                .and_then(|v| v.parse::<i64>().ok())
-                .unwrap_or(0)
-        };
+        let n = |a: &str| pres.attr(s, "", a).and_then(|v| emu(&v)).unwrap_or(0);
         [n("cx"), n("cy")]
     });
     let mut frames_cache: HashMap<String, Vec<(String, Option<String>, Frame)>> = HashMap::new();

@@ -920,12 +920,8 @@ fn paragraph(
         prop(&mut d, "floating", floating);
         prop(&mut d, "graphicUri", uri);
         if let Some(ext) = doc.child(holder, ns::WP, "extent") {
-            let emu = |a: &str| {
-                doc.attr(ext, "", a)
-                    .and_then(|v| v.parse::<i64>().ok())
-                    .unwrap_or(0)
-            };
-            d.context.frame_emu = Some([0, 0, emu("cx"), emu("cy")]);
+            let extent = |a: &str| doc.attr(ext, "", a).and_then(|v| emu(&v)).unwrap_or(0);
+            d.context.frame_emu = Some([0, 0, extent("cx"), extent("cy")]);
         }
         let blip = doc
             .descendants(holder)

@@ -11,7 +11,7 @@ pub const AA_LARGE: f64 = 3.0;
 /// Parse six hex digits into sRGB bytes.
 pub fn parse_hex(hex: &str) -> Option<[u8; 3]> {
     let hex = hex.trim_start_matches('#');
-    if hex.len() != 6 || !hex.is_ascii() {
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
