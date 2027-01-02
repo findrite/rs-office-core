@@ -6,13 +6,15 @@
 //! here is authoring guidance for moving through a workbook by keyboard and
 //! screen reader: sheet names that say what the sheet holds, no blank rows
 //! or columns inside the data, no merged cells, and an honest statement of
-//! how much of a sheet was read.
+//! how much of a sheet was read and of what was counted but not checked.
+//! Where the host has no table object its adapter may guess that a row holds
+//! column headers; that guess is passed on for review and decides nothing.
 
 use serde_json::{Value, json};
 
 use super::js::{self, Pattern};
 use super::rules::{Found, excerpt, fix, guided, msg, num, sc_headings, sc_info};
-use super::{Ctx, Node, State};
+use super::{Ctx, HeaderGuess, Node, State};
 
 fn default_sheet_name() -> &'static Pattern {
     static P: std::sync::OnceLock<Pattern> = std::sync::OnceLock::new();
@@ -32,6 +34,12 @@ struct Sheet<'a> {
     merged_areas: &'a State<Vec<String>>,
     blank_rows: &'a State<f64>,
     blank_columns: &'a State<f64>,
+    links: Option<&'a State<f64>>,
+    link_range: Option<&'a str>,
+    comments: Option<&'a State<f64>>,
+    notes: Option<&'a State<f64>>,
+    conditional_formats: Option<&'a State<f64>>,
+    header_guess: Option<&'a HeaderGuess>,
 }
 
 fn sheets_of<'a>(ctx: &'a Ctx) -> Vec<Sheet<'a>> {
@@ -48,6 +56,12 @@ fn sheets_of<'a>(ctx: &'a Ctx) -> Vec<Sheet<'a>> {
                 merged_areas,
                 blank_rows,
                 blank_columns,
+                links,
+                link_range,
+                comments,
+                notes,
+                conditional_formats,
+                header_guess,
                 ..
             } => Some(Sheet {
                 node,
@@ -59,6 +73,12 @@ fn sheets_of<'a>(ctx: &'a Ctx) -> Vec<Sheet<'a>> {
                 merged_areas,
                 blank_rows,
                 blank_columns,
+                links: links.as_ref(),
+                link_range: link_range.as_deref(),
+                comments: comments.as_ref(),
+                notes: notes.as_ref(),
+                conditional_formats: conditional_formats.as_ref(),
+                header_guess: header_guess.as_ref(),
             }),
             _ => None,
         })
@@ -178,19 +198,85 @@ pub fn sheet_structure(ctx: &Ctx) -> Vec<Value> {
     out
 }
 
-/// A sheet that was read in part says so, so a result for the part is never
-/// taken for a result for the sheet.
+/// What was not read, or was counted and not checked, says so: a sheet
+/// read in part, links that were not looked for, comments and notes,
+/// conditional formats. Otherwise a result for the part would be taken for
+/// a result for the sheet.
 pub fn sheet_coverage(ctx: &Ctx) -> Vec<Value> {
+    let unreadable = |s: Option<&State<f64>>| s.is_some_and(State::unreadable);
+    let count = |s: Option<&State<f64>>| s.and_then(|s| s.value().copied()).unwrap_or(0.0);
+    let mut out = Vec::new();
+    for s in &sheets_of(ctx) {
+        let name = excerpt(js::trim(s.name), 60);
+        let mut say = |variant: Option<&str>, params: Value| {
+            out.push(
+                Found {
+                    node: Some(s.node),
+                    variant,
+                    params: Some(params),
+                    ..Found::new("sheet-coverage", "sheets", sc_info(), "review", anchor(s))
+                }
+                .build(),
+            );
+        };
+        if !s.complete {
+            say(None, json!({"name": name, "range": s.read_range.unwrap_or("")}));
+        }
+        if unreadable(s.links) {
+            say(Some("links"), json!({"name": name}));
+        } else if let Some(range) = s.link_range.filter(|r| !r.is_empty()) {
+            say(Some("linksPart"), json!({"name": name, "range": range}));
+        }
+        // Counted, and no more: nobody reads their words, and a colour a
+        // rule sets may be all that carries a meaning.
+        let remarks = count(s.comments) + count(s.notes);
+        if remarks > 0.0 {
+            say(Some("remarks"), json!({"name": name, "count": num(remarks)}));
+        }
+        if unreadable(s.comments) || unreadable(s.notes) {
+            say(Some("remarksUnread"), json!({"name": name}));
+        }
+        let formats = count(s.conditional_formats);
+        if formats > 0.0 {
+            say(Some("conditional"), json!({"name": name, "count": num(formats)}));
+        }
+        if unreadable(s.conditional_formats) {
+            say(Some("conditionalUnread"), json!({"name": name}));
+        }
+    }
+    out
+}
+
+/// A guess the adapter made where the editor has no table object: the first
+/// row of the data looks like column names. Always for a person to confirm,
+/// never a pass and never a failure, and a frozen row changes neither.
+pub fn sheet_headers(ctx: &Ctx) -> Vec<Value> {
     sheets_of(ctx)
         .iter()
-        .filter(|s| !s.complete)
-        .map(|s| {
-            Found {
-                node: Some(s.node),
-                params: Some(json!({"name": excerpt(js::trim(s.name), 60), "range": s.read_range.unwrap_or("")})),
-                ..Found::new("sheet-coverage", "sheets", sc_info(), "review", anchor(s))
-            }
-            .build()
+        .filter(|s| !s.hidden)
+        .filter_map(|s| {
+            let guess = s.header_guess?;
+            let range = guess
+                .anchor
+                .get("range")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Some(
+                Found {
+                    node: Some(s.node),
+                    variant: guess.frozen.then_some("frozen"),
+                    fix: Some(guided("headerRow")),
+                    params: Some(json!({"name": excerpt(js::trim(s.name), 60), "range": range})),
+                    ..Found::new(
+                        "sheet-headers",
+                        "tables",
+                        sc_info(),
+                        "review",
+                        guess.anchor.clone(),
+                    )
+                }
+                .build(),
+            )
         })
         .collect()
 }

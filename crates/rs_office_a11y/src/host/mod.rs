@@ -242,6 +242,27 @@ pub enum Node {
         blank_rows: State<f64>,
         /// Columns with no content between columns that have some.
         blank_columns: State<f64>,
+        /// Cells with a hyperlink, each a link node; unreadable when the
+        /// client could not list them. Absent when the adapter does not look.
+        #[serde(default)]
+        links: Option<State<f64>>,
+        /// The range looked through for hyperlinks, when that is less than
+        /// the range that was read.
+        #[serde(default)]
+        link_range: Option<String>,
+        /// Comment threads. Counted; their words are not checked.
+        #[serde(default)]
+        comments: Option<State<f64>>,
+        /// Notes on cells. Counted, not checked.
+        #[serde(default)]
+        notes: Option<State<f64>>,
+        /// Conditional formats. Counted, not evaluated.
+        #[serde(default)]
+        conditional_formats: Option<State<f64>>,
+        /// The adapter's guess that a row holds column headers which nothing
+        /// marks as such.
+        #[serde(default)]
+        header_guess: Option<HeaderGuess>,
     },
     /// A chart.
     Chart {
@@ -257,6 +278,17 @@ pub enum Node {
         #[serde(default)]
         name: Option<String>,
     },
+}
+
+/// A row that looks like column headers, where the host has no table
+/// object. A guess from the cell values, for a person to confirm.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HeaderGuess {
+    /// Where the row is, for its adapter. Returned as it came.
+    pub anchor: Value,
+    /// Whether the row is frozen, which does not make it a header.
+    #[serde(default)]
+    pub frozen: bool,
 }
 
 fn yes() -> bool {

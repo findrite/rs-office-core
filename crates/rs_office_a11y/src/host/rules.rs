@@ -25,6 +25,7 @@ pub const RULES: &[Rule] = &[
     ("reading-order", reading_order),
     ("alt-text", alt_text),
     ("table-header", table_header),
+    ("sheet-headers", sheets::sheet_headers),
     ("table-structure", table_structure),
     ("text-contrast", text_contrast),
     ("link-text", link_text),
