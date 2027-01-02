@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::a11y::package::Rel;
-use crate::a11y::xml::{ElemId, XmlDoc};
+use crate::package::Rel;
+use crate::xml::{ElemId, XmlDoc};
 
 /// Element names of the shape tree that are shapes.
 pub const SHAPE_KINDS: &[&str] = &["sp", "pic", "graphicFrame", "grpSp", "cxnSp"];

@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = [".", "crates/office_oxide_cli", "crates/office_oxide_mcp", "office_oxide_core_demo"]
+members = [
+    ".",
+    "crates/office_oxide_cli",
+    "crates/office_oxide_mcp",
+    "crates/rs_office_a11y",
+    "office_oxide_core_demo",
+]
 exclude = ["bench_rust", "fuzz", "office_oxide_core_demo/ml"]
 
 # Clippy lint configuration shared by every workspace member and every target
@@ -111,6 +117,9 @@ sha2 = { version = "0.11", optional = true }
 aes = { version = ">=0.9.1, <0.9.3", optional = true }
 rc4 = { version = "0.2", optional = true }
 
+# Accessibility engine (feature `a11y`).
+rs_office_a11y = { path = "crates/rs_office_a11y", optional = true }
+
 [features]
 default = []
 python = ["dep:pyo3"]
@@ -126,8 +135,9 @@ default-password = ["dep:md-5", "dep:sha1", "dep:sha2", "dep:aes", "dep:rc4"]
 # Accessibility workflow for DOCX, PPTX and XLSX (`office_oxide::a11y`):
 # native structure snapshots, per-format checks, typed change sets and a
 # package patcher that leaves untouched parts as they were. Builds natively
-# and for wasm32. Pulls in `sha2` for package and part hashes.
-a11y = ["dep:sha2"]
+# and for wasm32. The engine is its own crate, `rs_office_a11y`, with no
+# dependency on this one; the feature re-exports it here as `office_oxide::a11y`.
+a11y = ["dep:rs_office_a11y"]
 
 [package.metadata.docs.rs]
 features = ["python", "parallel"]

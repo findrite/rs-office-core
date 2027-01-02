@@ -827,6 +827,7 @@ dependencies = [
  "quick-xml",
  "rayon",
  "rc4",
+ "rs_office_a11y",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -1055,6 +1056,16 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "rs_office_a11y"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "zip",
 ]
 
 [[package]]

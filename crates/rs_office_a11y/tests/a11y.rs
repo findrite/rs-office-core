@@ -2,11 +2,10 @@
 //! The accessibility workflow against small synthetic packages: source
 //! mapping of repeated content, native patches that survive a save, what a
 //! save leaves untouched, and the revision rules.
-#![cfg(feature = "a11y")]
 
 use std::io::{Cursor, Write};
 
-use office_oxide::a11y::{
+use rs_office_a11y::{
     ChangeSet, Code, LayoutEvidence, LayoutFragment, MappingStatus, NodeKind, Operation, Outcome,
     Package, Session, model::SCHEMA_VERSION,
 };
@@ -159,7 +158,7 @@ fn op(kind: &str, target: Option<&str>, value: Value) -> Operation {
     Operation::new(kind, target, None, value)
 }
 
-fn apply(session: &mut Session, operations: Vec<Operation>) -> office_oxide::a11y::PatchResult {
+fn apply(session: &mut Session, operations: Vec<Operation>) -> rs_office_a11y::PatchResult {
     let set = session.change_set(operations);
     session.apply(&set).expect("the change set is admissible")
 }
@@ -1009,7 +1008,7 @@ fn bytes_that_are_not_a_supported_package_are_errors_with_a_code() {
 
 #[test]
 fn every_rule_names_its_wcag_criterion_and_its_pdfua_requirement_where_one_exists() {
-    use office_oxide::a11y::check::{PDFUA, pdfua_ref};
+    use rs_office_a11y::check::{PDFUA, pdfua_ref};
 
     for (bytes, without_pdfua) in [
         // Spacing made with empty paragraphs has no counterpart in PDF/UA.
@@ -1294,7 +1293,7 @@ fn a_list_is_not_made_of_headings_tables_or_existing_list_items() {
 
 #[test]
 fn layout_regions_strengthen_and_add_suggestions_but_never_for_another_revision() {
-    use office_oxide::a11y::{LayoutHints, LayoutRegion};
+    use rs_office_a11y::{LayoutHints, LayoutRegion};
 
     let session = Session::open(&docx_with_typed_lists(), None).unwrap();
     let paragraphs = ids(&session, NodeKind::Paragraph);
@@ -1369,8 +1368,8 @@ fn layout_regions_strengthen_and_add_suggestions_but_never_for_another_revision(
 
 #[test]
 fn typed_labels_are_read_with_their_kind_start_and_length() {
-    use office_oxide::a11y::check::TypedLabel::*;
-    use office_oxide::a11y::check::typed_list_label;
+    use rs_office_a11y::check::TypedLabel::*;
+    use rs_office_a11y::check::typed_list_label;
     assert_eq!(typed_list_label("• one"), Some((Bullet, 2)));
     assert_eq!(typed_list_label("  -  two"), Some((Bullet, 5)));
     assert_eq!(

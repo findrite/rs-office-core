@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::*;
-use crate::a11y::xml::{ElemId, XmlDoc};
+use crate::xml::{ElemId, XmlDoc};
 
 /// Cell nodes beyond this count are counted but not listed; a cell outside
 /// the list is still reachable through [`cell_node`].

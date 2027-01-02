@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::a11y::extract::pptx::{child_shapes, nv_props};
+use crate::extract::pptx::{child_shapes, nv_props};
 
 pub(super) fn apply(staged: &mut Staged, op: &Operation) -> Result<Applied> {
     match op.kind.as_str() {

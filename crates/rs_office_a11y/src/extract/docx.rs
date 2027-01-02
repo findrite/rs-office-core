@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::a11y::xml::{ElemId, XmlDoc};
+use crate::xml::{ElemId, XmlDoc};
 
 /// One style from `styles.xml`.
 #[derive(Debug, Clone, Default)]
@@ -690,7 +690,7 @@ fn paragraph(
     b: &mut Builder,
     doc: &XmlDoc,
     walk: &Walk,
-    rels: &[crate::a11y::package::Rel],
+    rels: &[crate::package::Rel],
     e: ElemId,
     ordinal: u32,
     cell: Option<String>,

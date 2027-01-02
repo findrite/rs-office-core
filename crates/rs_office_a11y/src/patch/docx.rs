@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::a11y::extract::docx::{Styles, inline};
+use crate::extract::docx::{Styles, inline};
 
 /// Child order of `w:pPr` (CT_PPr), ECMA-376 Part 1 §17.3.1.26.
 const PPR_ORDER: &[&str] = &[
@@ -540,7 +540,7 @@ const MAX_LIST_ITEMS: usize = 2000;
 /// is not marked twice; an item whose label cannot be removed from plain
 /// text runs stops the operation.
 fn make_list(staged: &mut Staged, op: &Operation) -> Result<Applied> {
-    use crate::a11y::check::docx::{TypedLabel, typed_list_label};
+    use crate::check::docx::{TypedLabel, typed_list_label};
 
     let first = staged.target(op)?;
     let kind = op

@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::a11y::extract::xlsx::{cell_data, shared_strings, sheets};
+use crate::extract::xlsx::{cell_data, shared_strings, sheets};
 
 /// Child order of `workbook` (CT_Workbook), ECMA-376 Part 1 §18.2.27.
 const WORKBOOK_ORDER: &[&str] = &[
@@ -54,7 +54,7 @@ fn needs_quotes(name: &str) -> bool {
     // A name that reads as a cell reference or a boolean must be quoted too.
     !simple
         || !starts_ok
-        || crate::a11y::extract::xlsx::parse_a1(name).is_some()
+        || crate::extract::xlsx::parse_a1(name).is_some()
         || matches!(name.to_ascii_uppercase().as_str(), "TRUE" | "FALSE")
 }
 
