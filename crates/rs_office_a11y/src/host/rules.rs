@@ -790,7 +790,7 @@ fn slide_title(ctx: &Ctx) -> Vec<Value> {
                 ..Found::new(
                     "slide-title",
                     "slides",
-                    sc_titled(),
+                    sc_headings(),
                     status,
                     title.map_or_else(|| s.anchor.clone(), |(n, _)| anchor_of(n)),
                 )
